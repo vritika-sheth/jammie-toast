@@ -176,3 +176,47 @@ h2{font-weight:800;line-height:1.12;letter-spacing:-.032em}
   .entry-actions .text-button{width:max-content}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+.morning-landing h1{font-size:clamp(2.85rem,5.4vw,5.55rem);max-width:16ch}
+.morning-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 8px;max-width:520px}
+.morning-form label,.morning-form p{grid-column:1/-1}
+.morning-form label{font-weight:800;font-size:14px}
+.morning-form input,.morning-manual{width:100%;padding:10px 12px;border:1px solid var(--ink);border-radius:6px;background:var(--card);color:var(--ink);font:inherit}
+.morning-form input:focus-visible,.morning-manual:focus-visible{outline:3px solid var(--deep);outline-offset:3px}
+.morning-form .entry-note{margin:1px 0 4px}
+.morning-error{background:#f8ddd2;border-left:3px solid var(--deep);padding:8px 10px;color:#6a1d24;font-size:14px}
+.sample-preview-label{margin:4px 0 12px}
+.morning-proposal{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:clamp(15px,3vw,28px)}
+.morning-context,.morning-deliverable{background:var(--card);border:1px solid var(--line);border-radius:9px;padding:clamp(15px,2.8vw,30px);min-width:0;overflow-wrap:anywhere}
+.morning-context .proposal-title{margin:8px 0 13px}
+.morning-context h2,.morning-revise h2{font-size:16px;margin:12px 0 4px}
+.morning-context p,.morning-field p{line-height:1.45}
+.morning-deliverable h2{font-size:22px}
+.morning-work{margin:8px 0 0}
+.morning-field{padding-block:8px;border-bottom:1px solid var(--line)}
+.morning-field:last-child{border-bottom:0}
+.morning-field dt{font:600 11px/1.5 var(--mono);color:var(--deep);text-transform:uppercase}
+.morning-field dd{margin:3px 0 0;white-space:pre-line;overflow-wrap:anywhere}
+.morning-field ol{margin:2px 0;padding-left:22px}
+.morning-field li + li{margin-top:6px}
+.morning-source{padding:8px 0;border-top:1px solid var(--line)}
+.morning-source blockquote{margin:3px 0;font-size:14px}
+.source-link{color:var(--deep);font-size:13px}
+.morning-limit{font-size:13px;margin-top:9px}
+.morning-approve{margin:14px 0 0}
+.morning-approve .decision-actions{max-width:500px}
+.morning-approve [aria-pressed=true]{outline:2px solid var(--deep);outline-offset:2px}
+.morning-result-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:9px;margin-top:12px}
+.morning-approved{overflow-wrap:anywhere}
+.morning-approved h2{margin:4px 0 7px;font-size:21px}
+.morning-jammie{max-width:690px;margin-top:20px}
+.morning-revise{margin-top:12px}
+.morning-manual{min-height:104px;margin-top:8px}
+@media(max-width:760px){.morning-proposal{grid-template-columns:1fr}}
+@media(max-width:500px){.morning-form{grid-template-columns:1fr}.morning-landing h1{font-size:clamp(2.7rem,9.6vw,4rem)}.morning-landing .landing-copy>.text-button{min-height:40px}}
+@media(max-width:410px){
+  .top{grid-template-columns:auto minmax(0,1fr) auto}
+  .room-name,.demo-label{white-space:normal;line-height:1.2}
+  .demo-label{max-width:88px;text-align:right;justify-content:flex-end}
+  .demo-label span{flex:none}
+}

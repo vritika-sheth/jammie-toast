@@ -1,3 +1,4 @@
+import { createMorningRoom } from "./morning-room.mjs";
 import { briefById, briefs, briefVersion, dailyBrief } from "./briefs.mjs";
 import { activeDecision, beginSecondReview, reviewSummary, startReview, submitDecision } from "./review-state.mjs";
 import { creativePreview } from "./previews.mjs";
@@ -47,9 +48,7 @@ function mount(view, focus = true) {
   }
 }
 
-function landing(focus = false) {
-  review = null;
-  const view = element("section", undefined, "landing");
+function exampleTile() {
   const first = featured.decisions[0];
   const tile = element("aside", undefined, "landing-preview");
   tile.setAttribute("aria-label", "Example prepared proposal");
@@ -63,7 +62,15 @@ function landing(focus = false) {
     element("p", first.reasoning, "muted")
   );
   tile.append(meta, creativePreview(featured, first, true), details);
-  const eyebrow = element("p", "The prepared brief", "kicker");
+  return tile;
+}
+
+function sampleLanding(focus = true) {
+  review = null;
+  document.querySelector(".room-name").textContent = "Decision Room · Sample";
+  document.querySelector(".demo-label").lastChild.textContent = " Fictional briefs";
+  const view = element("section", undefined, "landing");
+  const eyebrow = element("p", "Sample mode · Fictional brand briefs", "kicker");
   const intro = group("landing-copy",
     eyebrow,
     heading(["The marketing is ready.", "Make the call."]),
@@ -74,8 +81,9 @@ function landing(focus = false) {
     ),
     element("p", "All the marketing decisions. None of the preparation.", "mono entry-note")
   );
-  const main = group("landing-grid", intro, tile);
+  const main = group("landing-grid", intro, exampleTile());
   const next = group("landing-more",
+    button("Back to Your First Morning", "personalized", () => landing(true), "text-button"),
     button("Browse briefs", "library", () => library(), "text-button"),
     button("Open today’s brief", "daily", () => begin(dailyBrief(), "solo", "daily"), "text-button")
   );
@@ -281,6 +289,18 @@ function observeCta(link, brief, mode) {
     visibleCta?.disconnect();
   });
   visibleCta.observe(link);
+}
+
+const morning = createMorningRoom({
+  element, group, button, heading, mount, sample: sampleLanding, preview: exampleTile,
+  track, destination: getJammieDestination,
+});
+
+function landing(focus = false) {
+  review = null;
+  document.querySelector(".room-name").textContent = "Your First Morning";
+  document.querySelector(".demo-label").lastChild.textContent = " Hackathon prototype";
+  morning.landing(focus);
 }
 
 document.querySelector(".wordmark").addEventListener("click", event => {
