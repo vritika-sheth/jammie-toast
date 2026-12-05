@@ -122,8 +122,11 @@ function requestPublic(url, address, { signal, maxBytes, types }) {
   });
 }
 
-function withDeadline(promise, signal) {
-  if (signal.aborted) return Promise.reject(timedOut());
+export function withDeadline(promise, signal) {
+  if (signal.aborted) {
+    promise.catch(() => {});
+    return Promise.reject(timedOut());
+  }
   return new Promise((resolve, reject) => {
     const abort = () => reject(timedOut());
     signal.addEventListener("abort", abort, { once: true });
@@ -235,7 +238,7 @@ export async function fetchPublicWebsite(input, { resolve = lookup, request = re
         throw new MorningError("website_access", "This site restricted automated access. Provide another public product page or paste public copy.");
       }
       if (page.status !== 200 || !page.body) throw inaccessible();
-      if (/(?:^|[\s,:])noai(?:$|[\s,])/i.test(String(page.robots ?? ""))) {
+      if (/(?:^|[\s,:;])noai(?:$|[\s,;])/i.test(String(page.robots ?? ""))) {
         throw new MorningError("website_access", "This page does not permit AI use. Try another public page or use the sample brief.");
       }
       return { url: url.href, html: page.body };

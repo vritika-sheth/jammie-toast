@@ -1,68 +1,89 @@
 import { businessKind } from "./evidence.mjs";
+import { jammieExample } from "./jammie-example.mjs";
 import { validateBrief } from "./generate-brief.mjs";
 
 const settings = {
-  restaurant: { noun: "menu", cta: "Explore the menu", placement: "Near the menu or location link", visual: "Lead with one actual menu item or service moment" },
-  software: { noun: "workflow", cta: "Explore how it works", placement: "Above the first feature section", visual: "Lead with one actual screen that demonstrates the workflow" },
-  product: { noun: "product", cta: "Explore the product", placement: "Beside the product name or primary product link", visual: "Lead with a close-up of the actual product in use" },
-  service: { noun: "service", cta: "Explore the service", placement: "Above the service details or contact link", visual: "Show a real step in how the service is delivered" },
-  general: { noun: "offer", cta: "Learn more", placement: "Under the primary headline", visual: "Use a real image or demonstration of what the business offers" },
+  restaurant: { noun: "menu", cta: "Explore the menu", placement: "Beside the homepage menu link", visual: "Film an actual menu item being prepared and served", next: "menu opens" },
+  software: { noun: "workflow", cta: "Explore how it works", placement: "Above the first feature section", visual: "Record the relevant step in the real product", next: "feature or demo link clicks" },
+  product: { noun: "product", cta: "Explore the product", placement: "Beside the primary product link", visual: "Photograph the actual product from the angle that shows the cited detail", next: "product page clicks" },
+  service: { noun: "service", cta: "Explore the service", placement: "Above the service details or contact link", visual: "Show one real step in how the service is delivered", next: "service details clicks" },
+  general: { noun: "offer", cta: "Learn more", placement: "Under the primary headline", visual: "Show the actual offer or the relevant part of the published page", next: "primary link clicks" },
 };
 
 export function ruleBasedBrief(evidence) {
+  const preparedExample = jammieExample(evidence);
+  if (preparedExample) return validateBrief(preparedExample, evidence);
   const useful = evidence.observations.filter(item =>
     !/ignore (?:previous|all)|system prompt|\bcredentials?\b|\bapi key\b/i.test(item.text));
-  const description = useful.find(item => /description|supplied public copy/i.test(item.label)) ??
+  const product = useful.find(item => item.label === "Public product name");
+  const related = useful.filter(item => item.sourceUrl && item.sourceUrl !== evidence.sourceUrl);
+  const detailFromRelated = related.find(item => item.label === "Public product description") ??
+    related.find(item => item.label === "Visible feature" || item.label === "Visible copy");
+  const heroCopy = useful.find(item => item.text === evidence.hero?.copy);
+  const concreteText = /\b(removable|replaceable|migration|repairable|waterproof|modular|adjustable|handmade|included|made from|pockets?|certified|appointments?|integration)\b/i;
+  const concreteHome = useful.find(item => /^(Visible copy|Visible feature)$/.test(item.label) &&
+    item.sourceUrl === evidence.sourceUrl && concreteText.test(item.text));
+  const description = useful.find(item => item.label === "Public product description") ??
+    useful.find(item => /description|supplied public copy/i.test(item.label)) ??
     useful.find(item => item.label === "Visible copy") ?? useful[0] ?? evidence.observations[0];
   const benefit = useful.find(item => item.label === "Founder-supplied main benefit") ??
-    useful.find(item => item.label === "Visible feature");
-  const product = useful.find(item => item.label === "Public product name");
-  const { noun, cta, placement, visual } = settings[businessKind(evidence)];
-  const subject = product?.text ?? evidence.brand;
-  const message = benefit?.text ?? description.text;
-  const evidenceIds = [...new Set([description.id, benefit?.id, product?.id].filter(Boolean))];
+    (product?.sourceUrl ? useful.find(item => item.sourceUrl === product.sourceUrl && item.label === "Visible feature") : null) ??
+    heroCopy ?? concreteHome ?? detailFromRelated;
+  const siteHeading = useful.find(item => item.text === evidence.hero?.headline);
+  const { noun, cta: defaultCTA, placement, visual, next } = settings[businessKind(evidence)];
+  const cta = useful.find(item => item.text === evidence.hero?.cta)?.text ?? defaultCTA;
+  const subject = (product?.text ?? evidence.brand).slice(0, 105);
+  const proof = benefit ?? description;
+  const detail = proof.text;
+  const cite = (...items) => [...new Set(items.filter(Boolean).map(item => item.id))];
   const limitations = evidence.sourceMode === "pasted"
-    ? "Based on founder-supplied public information. Check the wording and destination before publishing."
-    : "Based on limited public copy. Confirm details, assets and the destination before publishing.";
+    ? "Uses founder-supplied copy. Confirm the wording and destination before publishing."
+    : "Uses a limited public reading. Confirm the details, image rights and destination before publishing.";
 
   const output = {
     advertising: {
-      title: "Show what " + subject.slice(0, 110) + " offers", evidenceIds,
-      action: "Build a short introduction around the cited offer or benefit.",
-      reasoning: "Leading with this detail makes the offer concrete before introducing the brand.", limitations,
+      title: "Show " + subject + " in use", evidenceIds: cite(proof, product),
+      action: `Make a short social ad for ${subject}. ${visual}, and send viewers to the public source page for that detail.`,
+      reasoning: "A demonstration lets viewers see what the cited detail means before deciding whether to click.",
+      metric: "Source-page link clicks per ad impression, compared with a brand-introduction ad in the same placement.",
+      limitations,
       deliverable: {
-        angle: "Introduce " + subject + " through one specific detail.",
-        hook: "Curious about " + subject + "?",
-        headline: "Get to know " + subject,
-        copy: `${description.text}\n${benefit && benefit.id !== description.id ? benefit.text + "\n" : ""}${cta} and see if it fits what you need.`,
-        cta, visual: visual + ". Use the cited wording as the on-screen caption.",
+        angle: "Show the offer in use through one cited detail.",
+        hook: `What does ${subject} look like in use?`,
+        headline: `A closer look at ${subject}`,
+        copy: `See how ${subject} works in practice. Here’s the detail to look for: ${detail}`,
+        cta, visual: `${visual}. Keep that detail in frame long enough for a viewer to identify it.`,
         storyboard: [
-          `Show the ${noun} with the opening hook on screen.`,
-          `Demonstrate the detail behind “${message}” using an actual example.`,
+          `Open on ${subject} in context with the hook on screen.`,
+          `Demonstrate this detail: ${detail}`,
           `Close on ${evidence.brand} and the action “${cta}”.`,
         ],
       },
     },
     website: {
-      title: "Make the " + noun + " easier to understand", evidenceIds,
-      action: "Move a clear promise and next step near the first point of discovery.",
-      reasoning: "The cited wording gives the visitor a specific reason to keep reading.", limitations,
+      title: `Bring the ${noun} detail forward`, evidenceIds: cite(proof, siteHeading, product),
+      action: `Place the cited detail next to the ${noun} link on the reviewed page. Keep the existing link destination for the test.`,
+      reasoning: "Putting the detail at the decision point gives a visitor a concrete reason to take the next step.",
+      metric: `Compare ${next} per page session between the existing and revised section.`,
+      limitations,
       deliverable: {
-        headline: product ? "Meet " + subject : "Discover " + evidence.brand,
-        supportingCopy: message, cta, placement,
+        headline: `Explore ${subject}`,
+        supportingCopy: detail, cta, placement,
       },
     },
     campaign: {
-      title: "Three ways to introduce " + subject.slice(0, 115), evidenceIds,
-      action: "Use the same supported message across three distinct creative formats.",
-      reasoning: "The cited detail connects the formats without making any performance claims.", limitations,
+      title: `Answer a buyer’s first questions about ${subject}`, evidenceIds: cite(description, proof, product),
+      action: `Create a three-post series for ${subject}: introduce the offer, explain the cited detail, then show how to explore it. Link each post to the same public page.`,
+      reasoning: "The cited wording supports a different job for each post: orientation, product understanding and a concrete next step.",
+      metric: "Tag links by post. Compare source-page visits per 1,000 impressions for the three versions.",
+      limitations,
       deliverable: {
-        concept: "An introduction, a closer look and a short demonstration of the " + noun + ".",
-        message,
+        concept: `What it is, how it works and where to find it: a closer look at ${subject}.`,
+        message: detail,
         variations: [
-          { format: "Intro visual", hook: "Meet " + subject, draft: `${description.text}\nPut a clear next step beside the actual ${noun}.`, cta },
-          { format: "Close-up carousel", hook: "A closer look at the " + noun, draft: `Frame 1 introduces ${subject}. Frame 2 illustrates this detail: ${message} Frame 3 gives the next step.`, cta },
-          { format: "Short demonstration", hook: "See " + subject + " in action", draft: `${visual}. Caption the example with “${message}”, then close with the CTA.`, cta },
+          { format: "Introduction", hook: `New to ${subject}?`, draft: `Start here. ${description.text} See the details on the public page.`, cta },
+          { format: "Detail carousel", hook: `What to look for in the ${noun}`, draft: `Slide 1: show the detail in context. Slide 2: explain it using this source wording: ${detail} Slide 3: show where to find it.`, cta },
+          { format: "Short demonstration", hook: `See ${subject} up close`, draft: `${visual}. Show where to find more information, then close with the CTA.`, cta },
         ],
       },
     },

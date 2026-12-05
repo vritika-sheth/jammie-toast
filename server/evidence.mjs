@@ -1,26 +1,42 @@
-import { MorningError, fetchPublicWebsite, normalizeWebsite } from "./public-site.mjs";
+import { parse } from "parse5";
+import { MorningError, fetchPublicWebsite, normalizeWebsite, withDeadline } from "./public-site.mjs";
 
-const entities = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", rsquo: "’", lsquo: "‘", ndash: "–", mdash: "—" };
-const clean = value => value.replace(/<[^>]*>/g, " ").replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (whole, key) => {
-  if (key.startsWith("#")) {
-    const hex = key[1].toLowerCase() === "x";
-    const code = Number.parseInt(key.slice(hex ? 2 : 1), hex ? 16 : 10);
-    return code > 31 && code <= 0x10ffff ? String.fromCodePoint(code) : " ";
+const attr = (node, name) => node.attrs?.find(item => item.name === name)?.value ?? "";
+const excluded = new Set(["script", "style", "noscript", "template", "svg", "form", "nav", "footer", "aside", "dialog", "iframe"]);
+const isHidden = node => node.attrs?.some(item => item.name === "hidden" || item.name === "inert") ||
+  attr(node, "aria-hidden").toLowerCase() === "true" ||
+  /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i.test(attr(node, "style"));
+
+function* walk(root, skip = () => false) {
+  const stack = [root];
+  while (stack.length) {
+    const node = stack.pop();
+    if (skip(node)) continue;
+    yield node;
+    const children = node.childNodes ?? [];
+    for (let index = children.length - 1; index >= 0; index--) stack.push(children[index]);
   }
-  return entities[key.toLowerCase()] ?? whole;
-}).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
-
-function attribute(tag, key) {
-  const match = tag.match(new RegExp(`\\s${key}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i"));
-  return match ? clean(match[1] ?? match[2] ?? match[3]) : "";
 }
 
-function structuredMetadata(html) {
+const skipContent = node => excluded.has(node.tagName) || isHidden(node);
+const compact = value => value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, " ").replace(/\s+/g, " ").trim();
+function textOf(node) {
+  let text = "";
+  for (const child of walk(node, skipContent)) {
+    if (child.nodeName === "#text") text += child.value;
+    if (child.tagName === "br") text += " ";
+    if (text.length >= 1000) break;
+  }
+  return compact(text);
+}
+
+function structuredMetadata(elements) {
   const entries = [];
-  for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
-    if (attribute(match[1], "type") !== "application/ld+json" || match[2].length > 70_000) continue;
+  for (const node of elements) {
+    const source = node.childNodes?.[0]?.value;
+    if (node.tagName !== "script" || attr(node, "type") !== "application/ld+json" || !source || source.length > 70_000) continue;
     try {
-      const data = JSON.parse(match[2]);
+      const data = JSON.parse(source);
       const records = Array.isArray(data) ? data : Array.isArray(data?.["@graph"]) ? data["@graph"] : [data];
       entries.push(...records.slice(0, 32));
       if (entries.length >= 64) break;
@@ -41,34 +57,82 @@ export function businessKind(evidence) {
   if (/\b(restaurant|cafe|coffee shop|dining|takeaway|table reservation)\b/i.test(kind)) return "restaurant";
   if (/\b(software|saas|platform|dashboard|automation|integration|api)\b/i.test(kind)) return "software";
   if (evidence.observations.some(item => item.label === "Public product name") ||
-      /\b(shop|skincare|clothing|apparel|bags|socks|roast|bean|ceramic|soap|shoes|storefront)\b/i.test(kind)) return "product";
+      /\b(shop|skincare|clothing|apparel|bags|backpacks?|day packs?|socks|roast|bean|ceramic|soap|shoes|earbuds|smartphones?|storefront)\b/i.test(kind)) return "product";
   if (/\b(services?|consultation|appointment|studios?|salon|clinic|agency|classes|repair)\b/i.test(kind)) return "service";
   return "general";
 }
 
 function safeObservation(text) {
-  const value = clean(text).slice(0, 300).trim();
+  const value = compact(text.replace(/<[^>]*>/g, " "));
   if (value.length < 4 || /\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/i.test(value) || /(?:\+?\d[\s().-]*){10,}/.test(value)) return "";
-  return value;
+  if (value.length <= 300) return value;
+  const prefix = value.slice(0, 297);
+  const sentence = [...prefix.matchAll(/[.!?](?=\s|$)/g)].at(-1)?.index ?? 0;
+  if (sentence >= 155) return prefix.slice(0, sentence + 1);
+  const word = prefix.lastIndexOf(" ");
+  return prefix.slice(0, word >= 155 ? word : prefix.length) + "…";
 }
 
-export function extractEvidence({ html, url }) {
-  const page = html.replace(/<!--[\s\S]*?(?:-->|$)/g, " ")
-    .replace(/<(script|style|noscript|template|svg|form|nav|footer)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, " ")
-    .replace(/<(div|section|p|span|aside)\b[^>]*(?:\shidden(?:[\s=>])|aria-hidden\s*=\s*["']true["'])[^>]*>[\s\S]*?<\/\1\s*>/gi, " ");
-  const inaccessible = [...page.matchAll(/<meta\b[^>]*>/gi)].some(([tag]) =>
-    /^(robots|jammie(?:morning)?)$/i.test(attribute(tag, "name")) &&
-    /(?:^|[\s,])noai(?:$|[\s,])/i.test(attribute(tag, "content")));
-  if (inaccessible) throw new MorningError("website_access", "This page does not permit AI use. Try another public page or use the sample brief.");
+const actionWords = /\b(shop|buy|browse|view|discover|explore|order|get started|try|sign up|book|reserve|menu|contact|demo|request|learn|see|join|start|download)\b/i;
+const challenge = /^(?:just a moment|access denied|attention required|request blocked|verify (?:that )?you are human)(?:\b|$)/i;
+
+function heroFrom(content, url) {
+  const heading = content.find(node => node.tagName === "h1" && safeObservation(textOf(node)));
+  if (!heading) return null;
+  const nearby = [];
+  for (let i = content.indexOf(heading) + 1; i < content.length && nearby.length < 45; i++) {
+    const node = content[i];
+    if (/^h[1-3]$/.test(node.tagName)) break;
+    nearby.push(node);
+  }
+  const actionNode = nearby.find(node => {
+    if (!["a", "button"].includes(node.tagName)) return false;
+    const value = textOf(node);
+    return value.length <= 80 && actionWords.test(value) && safeObservation(value);
+  });
+  const action = actionNode && safeObservation(textOf(actionNode));
+  const copy = nearby.filter(node => node.tagName === "p").map(textOf).map(safeObservation).find(Boolean);
+  return {
+    copy: { headline: safeObservation(textOf(heading)), ...(copy && { copy }), ...(action && { cta: action }), sourceUrl: url },
+    link: actionNode && attr(actionNode, "href"),
+  };
+}
+
+function contentOf(document) {
+  const body = document.childNodes.find(node => node.tagName === "html")?.childNodes.find(node => node.tagName === "body") ?? document;
+  const main = [...walk(body, skipContent)].find(node => node.tagName === "main" || attr(node, "role") === "main");
+  const skip = node => skipContent(node) || (!main && node.tagName === "header" && node.parentNode === body &&
+    node.childNodes.some(child => child.tagName === "nav"));
+  return [...walk(main ?? body, skip)].filter(node => node.tagName);
+}
+
+export function extractEvidence({ html, url }, document = parse(html)) {
+  const elements = [...walk(document)].filter(node => node.tagName);
+  const metas = elements.filter(node => node.tagName === "meta");
+  const title = textOf(elements.find(node => node.tagName === "title") ?? document.childNodes[0]);
+  if (metas.some(node => /^(robots|jammie(?:morning)?)$/i.test(attr(node, "name")) &&
+      /(?:^|[\s,;])noai(?:$|[\s,;])/i.test(attr(node, "content")))) {
+    throw new MorningError("website_access", "This page does not permit AI use. Try another public page or use the sample brief.");
+  }
+  const content = contentOf(document);
+  const hero = heroFrom(content, url)?.copy ?? null;
+  if (challenge.test(title) || challenge.test(hero?.headline || "")) {
+    throw new MorningError("website_access", "The website presented an access challenge. Use another public page or founder-supplied information.");
+  }
   const observations = [];
+  const seen = new Set();
   const add = (label, text) => {
     if (typeof text !== "string") return;
     const value = safeObservation(text);
-    if (!value || observations.some(item => item.text.toLowerCase() === value.toLowerCase())) return;
-    observations.push({ id: `E${observations.length + 1}`, label, text: value });
+    if (!value || seen.has(value.toLowerCase())) return;
+    seen.add(value.toLowerCase());
+    observations.push({ id: `E${observations.length + 1}`, label, text: value, sourceUrl: url });
   };
-  const { product, business } = structuredMetadata(html.replace(/<!--[\s\S]*?(?:-->|$)/g, " "));
+  const { product, business } = structuredMetadata(elements);
   add("Public product name", product.name);
+  if (!product.name && /\/products?\/[^/]+\/?$/i.test(new URL(url).pathname)) {
+    add("Public product name", hero?.headline || title.split(/\s[|–—]\s/)[0]);
+  }
   add("Public product category", product.category);
   add("Public product description", product.description);
   add("Public business description", business.description);
@@ -79,26 +143,25 @@ export function extractEvidence({ html, url }) {
       typeof offer.priceCurrency === "string" && /^[A-Z]{3}$/.test(offer.priceCurrency)) {
     add("Public price", offer.priceCurrency + " " + offer.price);
   }
-  const title = clean(page.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "");
-  if (/^(?:just a moment|access denied|attention required|request blocked|verify you are human)(?:\b|$)/i.test(title)) {
-    throw new MorningError("website_access", "The website presented an access challenge. Use another public page or founder-supplied information.");
-  }
   let brand = "";
-  for (const match of page.matchAll(/<meta\b[^>]*>/gi)) {
-    const key = (attribute(match[0], "property") || attribute(match[0], "name")).toLowerCase();
-    if (key === "og:site_name" && !brand) brand = attribute(match[0], "content");
-    if (key === "og:title") add("Open Graph title", attribute(match[0], "content"));
-    if (["description", "og:description"].includes(key)) add("Page description", attribute(match[0], "content"));
-    if (["product:price:amount", "product:price:currency"].includes(key)) add(key.endsWith("amount") ? "Public price amount" : "Public price currency", attribute(match[0], "content"));
-    if (observations.length >= 10) break;
+  for (const node of metas) {
+    const key = (attr(node, "property") || attr(node, "name")).toLowerCase();
+    if (key === "og:site_name" && !brand) brand = attr(node, "content");
+    if (key === "og:title" && observations.length < 9) add("Open Graph title", attr(node, "content"));
+    if (["description", "og:description"].includes(key) && observations.length < 9) add("Page description", attr(node, "content"));
+    if (["product:price:amount", "product:price:currency"].includes(key) && observations.length < 9) {
+      add(key.endsWith("amount") ? "Public price amount" : "Public price currency", attr(node, "content"));
+    }
   }
-  if (title) add("Page title", title);
-  for (const match of page.matchAll(/<(h[1-3]|p|li|button|a)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)) {
-    const tag = match[1].toLowerCase();
-    const value = clean(match[2]);
-    if ((tag === "p" || tag === "li") && value.length < 36) continue;
-    if (tag === "a" && !/\b(shop|buy|browse|view|discover|explore|order|get started|book|reserve|menu|contact|demo|request a quote)\b/i.test(value)) continue;
-    if (tag === "a" && value.length > 65) continue;
+  add("Visible heading", hero?.headline);
+  add("Visible copy", hero?.copy);
+  add("Visible call to action", hero?.cta);
+  for (const node of content) {
+    const tag = node.tagName;
+    if (!/^(h[1-3]|p|li|button|a)$/.test(tag)) continue;
+    const value = textOf(node);
+    if ((tag === "p" || tag === "li") && value.length < 30) continue;
+    if (["a", "button"].includes(tag) && (value.length > 80 || !actionWords.test(value))) continue;
     add(tag.startsWith("h") ? "Visible heading" : tag === "p" ? "Visible copy" : tag === "li" ? "Visible feature" : "Visible call to action", value);
     if (observations.length >= 16) break;
   }
@@ -109,7 +172,7 @@ export function extractEvidence({ html, url }) {
   }
   const candidate = brand || business.name || (typeof product.brand === "string" ? product.brand : product.brand?.name) || title.split(/\s[|–—-]\s/)[0];
   const name = typeof candidate === "string" && safeObservation(candidate) && candidate.length <= 100 ? safeObservation(candidate) : new URL(url).hostname;
-  return { brand: name, sourceUrl: url, observations, sourceMode: "website" };
+  return { brand: name, sourceUrl: url, observations, hero, sourceMode: "website" };
 }
 
 export function extractPastedEvidence(copy, { name, benefit } = {}) {
@@ -126,37 +189,80 @@ export function extractPastedEvidence(copy, { name, benefit } = {}) {
   return { brand: publicName || "Your business", sourceUrl: null, observations, sourceMode: "pasted" };
 }
 
-export async function retrieveEvidence(url, { readWebsite = fetchPublicWebsite, onExtract } = {}) {
-  const deadline = AbortSignal.timeout(8_000);
+function priority(pathname) {
+  if (/\/(?:products?|services?|solutions?|features)\/[^/]+\/?$/i.test(pathname)) return 4;
+  if (/\/(?:product|features|how-it-works|pricing|menu)\/?$/i.test(pathname)) return 3;
+  if (/\/(?:products|shop|services|solutions|collections)(?:\/[^/]+)?\/?$/i.test(pathname)) return 2;
+  if (/\/(?:about|about-us)\/?$/i.test(pathname)) return 1;
+  return 0;
+}
+
+function relatedPages(document, homepage) {
+  const candidates = new Map();
+  const primaryLink = heroFrom(contentOf(document), homepage.href)?.link;
+  if (primaryLink && !primaryLink.startsWith("#")) {
+    try {
+      const target = normalizeWebsite(primaryLink, homepage);
+      if (target.origin === homepage.origin && target.pathname !== "/" &&
+          !/\/(?:terms|privacy|cookie|news|blog|stories|support)(?:[-/]|$)/i.test(target.pathname)) {
+        candidates.set(target.pathname.replace(/\/$/, ""), { url: target.href, score: 5 });
+      }
+    } catch { /* A malformed or restricted CTA is not an evidence source. */ }
+  }
+  for (const node of walk(document, node => isHidden(node) || ["form", "script", "footer", "aside"].includes(node.tagName))) {
+    if (node.tagName !== "a") continue;
+    const href = attr(node, "href");
+    if (!href || href.startsWith("#")) continue;
+    let target;
+    try { target = normalizeWebsite(href, homepage); }
+    catch { continue; }
+    if (target.origin !== homepage.origin) continue;
+    const score = priority(target.pathname);
+    const key = target.pathname.replace(/\/$/, "");
+    if (score && !candidates.has(key)) candidates.set(key, { url: target.href, score });
+  }
+  return [...candidates.values()].sort((a, b) => b.score - a.score).slice(0, 2);
+}
+
+function includeDetail(home, detail) {
+  const seen = new Set(home.observations.map(item => item.text.toLowerCase()));
+  const additions = detail.observations.filter(item => !seen.has(item.text.toLowerCase()))
+    .slice(0, 7).map((item, index) => ({ ...item, id: `E${home.observations.length + index + 1}` }));
+  return { ...home, observations: [...home.observations, ...additions] };
+}
+
+export async function retrieveEvidence(url, { readWebsite = fetchPublicWebsite, onExtract, enrichmentMs = 2600,
+  deadline = AbortSignal.timeout(8_000) } = {}) {
   const robots = new Map();
-  const page = await readWebsite(url, { deadline, robots });
+  const read = (target, signal, sameOrigin) => withDeadline(
+    Promise.resolve().then(() => readWebsite(target, { deadline: signal, robots, sameOrigin })), signal);
+  const page = await read(url, deadline);
   onExtract?.();
-  try { return extractEvidence(page); }
+  const document = parse(page.html);
+  let home, insufficient;
+  try { home = extractEvidence(page, document); }
   catch (error) {
     if (error.code !== "insufficient_content") throw error;
-    const homepage = new URL(page.url);
-    if (homepage.pathname !== "/") throw error;
-    const markup = page.html.replace(/<(script|style|template)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ");
-    const candidates = new Set();
-    for (const match of markup.matchAll(/<a\b[^>]*>/gi)) {
-      const link = attribute(match[0], "href");
-      if (!link) continue;
-      let target;
-      try { target = normalizeWebsite(link, homepage); }
-      catch { continue; }
-      if (target.origin !== homepage.origin || !/\/(?:products?|shop|services?|menu|solutions?|pricing)(?:\/[^/]+)?\/?$/i.test(target.pathname)) continue;
-      candidates.add(target.href);
-      if (candidates.size === 2) break;
-    }
-    for (const candidate of candidates) {
-      if (deadline.aborted) break;
+    insufficient = error;
+  }
+  const homepage = new URL(page.url);
+  if (homepage.pathname === "/") {
+    const relatedDeadline = home ? AbortSignal.any([deadline, AbortSignal.timeout(enrichmentMs)]) : deadline;
+    for (const candidate of relatedPages(document, homepage)) {
+      if (relatedDeadline.aborted) break;
       try {
-        const detail = await readWebsite(candidate, { deadline, robots, sameOrigin: homepage.origin });
-        return extractEvidence(detail);
-      } catch (failure) {
-        if (failure.code === "restricted_host" || failure.code === "invalid_url" || failure.code?.startsWith("robots_")) throw failure;
+        const detail = extractEvidence(await read(candidate.url, relatedDeadline, homepage.origin));
+        if (detail.sourceUrl === homepage.href) continue;
+        return home ? includeDetail(home, detail) : detail;
+      } catch (error) {
+        if (error.code === "website_access" || error.code === "restricted_host" || error.code === "invalid_url" || error.code?.startsWith("robots_")) {
+          if (home) break;
+          throw error;
+        }
       }
     }
-    throw error;
   }
+  if (home) return home;
+  if (deadline.aborted) throw new MorningError("website_timeout", "Reading the website took too long. Try another public page or paste public copy.", 504);
+  throw insufficient;
 }

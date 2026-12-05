@@ -122,9 +122,9 @@ function createHandler(overrides = {}) {
         evidence = extractPastedEvidence(copy, details);
       } else {
         stage("reading");
-        const deadline = AbortSignal.timeout(8_500);
+        const deadline = AbortSignal.timeout(8_000);
         evidence = await withinDeadline(() => retrieveEvidence(url.href, {
-          readWebsite: overrides.readWebsite ?? fetchPublicWebsite,
+          readWebsite: overrides.readWebsite ?? fetchPublicWebsite, deadline,
           onExtract: () => { if (!deadline.aborted) stage("positioning"); },
         }), deadline, new MorningError("website_timeout", "Reading the website took too long. Try another public page or paste business information.", 504));
       }

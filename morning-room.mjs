@@ -21,6 +21,7 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
   let completed = false;
   let feedback = null;
 
+  const studioKind = brief => brief.sourceUrl === "https://jammie.ai/" ? "jammie" : brief.businessKind;
   const record = (event, details = {}) => track(event, { mode: "personalized", ...details });
 
   function landing(focus = false, problem = null, useCopy = false) {
@@ -33,17 +34,17 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
       rows: 5, value: pasted, placeholder: "Describe what your business offers…" } : { id: "business-website", type: "text", inputMode: "url", autocomplete: "url",
       placeholder: "https://yourbrand.com", required: true, maxLength: 1200, value: website, spellcheck: false });
     input.setAttribute("aria-describedby", "website-boundary");
-    const label = element("label", useCopy ? "Public product or service description / 01" : "Your business website / 01");
+    const label = element("label", useCopy ? "Public product or service description" : "Your business website");
     label.htmlFor = input.id;
     const submit = element("button", undefined, "button primary");
     const arrow = element("span", "↗", "entry-arrow");
     arrow.setAttribute("aria-hidden", "true");
-    submit.append(element("span", "Prepare my marketing", "entry-cta-label"), arrow);
+    submit.append(element("span", "Prepare my first morning", "entry-cta-label"), arrow);
     submit.type = "submit";
     submit.dataset.action = "prepare-morning";
     const reassurance = element("p", useCopy
       ? "Use public information you have permission to share. The brief will rely on what you supply. Public copy may be sent to the AI provider."
-      : "Public website only. No signup. Nothing gets published.", "mono entry-note");
+      : "Uses public website copy. No signup or publishing.", "mono entry-note");
     reassurance.id = "website-boundary";
     const name = element("input");
     const mainBenefit = element("input");
@@ -71,7 +72,7 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
     status.id = "morning-status";
     const blockedSite = !useCopy && siteProblem(problem?.code);
     const offlineNote = "AI generation is unavailable right now. Jammie can still prepare rule-based drafts from your public information.";
-    if (blockedSite) showProblem("We couldn't retrieve enough public information from this website. You can still prepare a marketing brief using a public product page or a short description of your business. " + problem.message);
+    if (blockedSite) showProblem(problem.message + " You can also paste your public product information below.");
     else if (problem) showProblem(problem.message);
     else if (providerState === "unavailable") showProblem(offlineNote);
     void checkProvider.then(state => {
@@ -83,7 +84,7 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
     if (blockedSite) {
       form.append(button("Try a public product-page URL", "use-product-page", () => {
         input.placeholder = "https://yourbrand.com/products/your-product";
-        label.textContent = "Public product-page URL / 01";
+        label.textContent = "Public product-page URL";
         input.focus();
         input.select();
       }, "text-button"));
@@ -207,57 +208,97 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
   function discovery() {
     const { brief } = run;
     const fromCopy = brief.sourceMode === "pasted";
-    const generation = generationLabel(brief);
     const evidence = brief.discovery ?? [];
     const page = element("section", undefined, "inner discovery");
-    const cover = group("discovery-cover", element("p", "Brand discovery / " + generation, "kicker"), heading(brief.brand),
-      element("p", fromCopy
-        ? "Based on founder-supplied copy. Website verification was skipped."
-        : "Based on information visible on the public page."));
-    const review = button("Review my marketing directions ↗", "open-studio", proposal, "primary");
-    cover.append(review);
-    if (brief.generationMode === "rule_based") cover.append(element("p", "These drafts use templates grounded in the supplied evidence.", "mono"));
-    const board = group("discovery-board");
-    const confirmed = evidence.filter(item => /^Public (?:product (?:name|category)|business category|price)$/.test(item.label));
-    const positioning = evidence.find(item => /^(Public product description|Page description)$/.test(item.label));
-    const messaging = evidence.find(item => /^(Visible heading|Visible copy|Founder-supplied public copy)$/.test(item.label));
-    const tiles = [
-      ...confirmed.map(item => [item.label.replace("Public ", ""), item]),
-      ["Positioning from the public copy", positioning],
-      ["Existing messaging", messaging],
-    ];
-    if (!confirmed.some(item => item.label.endsWith("category"))) {
-      board.append(group("discovery-tile discovery-category", element("h2", "Product category"),
-        element("p", fromCopy ? "No structured category supplied." : "No explicit category in the retrieved copy.")));
+    const review = button("Review the work ↗", "open-studio", proposal, "primary");
+    const sourceCount = brief.sources?.length ?? 1;
+    const sourceSummary = fromCopy ? "Founder-supplied public copy"
+      : `${sourceCount} public ${sourceCount === 1 ? "page" : "pages"} read`;
+    const cover = group("discovery-cover",
+      group("discovery-intro", element("p", "Your First Morning", "kicker"), heading(brief.brand),
+        element("p", `${sourceSummary} · ${generationLabel(brief)}`, "discovery-status")),
+      review);
+    page.append(cover);
+    if (brief.hero) page.append(heroPreview(brief.hero));
+    else if (!fromCopy && brief.sourceUrl) {
+      page.append(group("discovery-no-hero", element("p", "A readable hero heading was unavailable. The brief uses the public copy below."), sourceLink(brief)));
     }
+    const board = group("discovery-board");
+    const find = pattern => evidence.find(item => pattern.test(item.label));
+    const tiles = [
+      ["Product or service", find(/^Public product name$/)],
+      ["What the brand offers", find(/^(Public product description|Public business description|Page description|Founder-supplied public copy)$/)],
+      ["Offer detail", find(/^(Visible feature|Founder-supplied main benefit)$/)],
+      ["Observed category", find(/^Public (product|business) category$/)],
+      ["Listed price", find(/^Public price$/)],
+      ["Existing next step", brief.hero?.cta ? { text: brief.hero.cta, sourceUrl: brief.hero.sourceUrl } : null],
+    ];
     for (const [label, item] of tiles) {
       if (!item) continue;
-      board.append(group("discovery-tile", element("h2", label), element("blockquote", item.text),
-        sourceLink(item)));
+      board.append(group("discovery-tile", element("h3", label), element("blockquote", item.text), sourceLink(item)));
     }
-    const opportunities = group("discovery-tile discovery-opportunities", element("h2", "Directions to explore"),
-      element("p", "Draft opportunities based on the evidence below."));
-    for (const item of brief.proposals) {
+    if (board.childElementCount) page.append(element("h2", "What we found", "discovery-section-title"), board);
+
+    const opportunities = element("section", undefined, "discovery-opportunities");
+    opportunities.append(element("h2", "Three opportunities to test", "discovery-section-title"));
+    const directions = group("discovery-directions");
+    for (const [index, item] of brief.proposals.entries()) {
       const observed = item.evidence[0];
-      opportunities.append(group("discovery-direction", element("h3", item.title),
-        element("p", item.reasoning), element("blockquote", observed.text), sourceLink(observed),
-        element("p", item.limitations, "discovery-limits")));
+      const open = button("Review draft ↗", `open-${item.id}`, () => {
+        run = moveMorning(run, index);
+        proposal();
+      }, "text-button");
+      const card = element("article", undefined, "discovery-direction");
+      card.append(element("p", studioCategory[item.id], "kicker"), element("h3", item.title), element("p", item.action),
+        group("discovery-citation", element("blockquote", observed.text), sourceLink(observed)),
+        group("opportunity-metric", element("strong", "Measure"), element("p", item.metric)), open);
+      directions.append(card);
     }
+    opportunities.append(directions);
     const supporting = element("details", undefined, "reference discovery-sources");
     supporting.append(element("summary", "Read collected evidence"));
     for (const item of evidence) supporting.append(group("morning-source", element("span", item.label, "mono"),
       element("blockquote", item.text), sourceLink(item)));
-    page.append(cover, board, opportunities, supporting,
-      element("p", fromCopy ? "Public copy supplied by the founder. Its provenance hasn’t been independently confirmed."
-        : "The brief uses limited public copy. Advertising history, customer behavior and performance are outside its scope.", "muted discovery-limits"),
-      button("Review my marketing directions ↗", "open-studio-bottom", proposal));
+    page.append(opportunities, supporting,
+      element("p", fromCopy ? "These observations come from the public information you provided."
+        : "The sources show what the business says publicly. The brief does not have access to its customer or campaign data.", "muted discovery-limits"));
     mount(page);
+  }
+
+  function heroPreview(hero) {
+    const section = element("section", undefined, "discovery-hero");
+    const figure = element("figure", undefined, "source-hero");
+    const reconstruction = group("source-reconstruction", element("p", new URL(hero.sourceUrl).hostname, "mono"),
+      element("blockquote", hero.headline));
+    if (hero.copy) reconstruction.append(element("p", hero.copy));
+    if (hero.cta) reconstruction.append(element("span", hero.cta, "source-hero-action"));
+    const description = element("p", "Reconstructed from published wording.", "muted");
+    figure.append(reconstruction);
+    if (hero.sourceUrl === "https://jammie.ai/" && hero.headline === "what if doomscrolling made your brand money?") {
+      const image = element("img");
+      Object.assign(image, { src: "./jammie-original-hero.jpg", width: 1440, height: 780, decoding: "async",
+        alt: `Jammie homepage. ${hero.headline} ${hero.copy ?? ""}` });
+      reconstruction.hidden = true;
+      description.textContent = "Jammie homepage capture · 6 December 2026";
+      image.addEventListener("error", () => {
+        image.remove();
+        reconstruction.hidden = false;
+        description.textContent = "Reconstructed from published wording.";
+      }, { once: true });
+      figure.append(image);
+    }
+    const caption = element("figcaption");
+    caption.append(description, sourceLink(hero));
+    figure.append(caption);
+    section.append(element("h2", "Website hero", "discovery-section-title"), figure);
+    return section;
   }
 
   function sourceLink(item) {
     if (!item.sourceUrl) return element("span", "Founder-supplied copy", "mono muted");
-    const citation = element("a", "Public source ↗", "source-link");
-    citation.href = item.sourceUrl;
+    const url = new URL(item.sourceUrl);
+    const citation = element("a", `${url.hostname}${url.pathname === "/" ? "" : url.pathname} ↗`, "source-link");
+    citation.href = url.href;
     citation.target = "_blank";
     citation.rel = "noopener noreferrer";
     return citation;
@@ -327,13 +368,14 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
       element("p", studioCategory[item.id], "kicker"), heading(item.title, "proposal-title"),
       element("h2", "Proposed action"), element("p", item.action),
       element("h2", "Why this direction"), element("p", item.reasoning),
+      element("h2", "How to measure it"), element("p", item.metric),
       deliverable, sources(item), element("p", item.limitations, "muted morning-limit"),
       group("morning-approve", choices,
         element("p", "Approval adds this recommendation to your brief. Nothing is published.", "mono review-disclaimer"), navigation));
     if (run.votes[index]) {
       details.prepend(element("span", run.votes[index] === "yes" ? "Approved" : "Declined", "decision-badge " + run.votes[index]));
     }
-    const card = group("morning-proposal", createCreativeStudio(element, group, item, run.brief.brand), details);
+    const card = group("morning-proposal", createCreativeStudio(element, group, item, run.brief.brand, { kind: studioKind(run.brief) }), details);
     page.append(group("review-top", group("brief-brand", element("span", run.brief.brand),
       element("span", generationLabel(run.brief) + (run.brief.sourceMode === "pasted" ? " · Founder-supplied information" : " · Retrieved public website"))), badge), card);
     mount(page);
@@ -404,7 +446,9 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
           const layout = format.value;
           png.disabled = true;
           try {
-            downloadFile(await adMockupPng(item, run.brief.brand, layout), `jammie-ad-${layout}.png`);
+            const colors = getComputedStyle(card.querySelector(".studio"));
+            const palette = { background: colors.getPropertyValue("--studio-accent").trim(), ink: colors.getPropertyValue("--studio-on").trim() };
+            downloadFile(await adMockupPng(item, run.brief.brand, layout, palette), `jammie-ad-${layout}.png`);
             status.textContent = "PNG download requested.";
             record("brief_downloaded", { proposal: item.id, format: "png" });
           } catch {
@@ -414,8 +458,9 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
         tools.append(group("portfolio-png", label, format, png));
       }
       card.append(group("portfolio-intro", element("p", studioCategory[item.id], "kicker"),
-        element("h2", item.title), createCreativeStudio(element, group, item, run.brief.brand, { interactive: false })),
-      group("portfolio-detail", element("p", item.action), work(item), evidence,
+        element("h2", item.title), createCreativeStudio(element, group, item, run.brief.brand, { interactive: false, kind: studioKind(run.brief) })),
+      group("portfolio-detail", element("p", item.action),
+        group("opportunity-metric", element("strong", "Measure"), element("p", item.metric)), work(item), evidence,
         element("p", item.limitations, "muted morning-limit"), tools));
       cards.append(card);
     }
@@ -436,15 +481,13 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
     revise.append(links, button("Start a new session", "new-morning", () => { website = ""; pasted = ""; businessName = ""; benefit = ""; landing(true); }, "text-button"));
 
     const { url, fallback } = destination();
-    const link = element("a", "Meet Jammie ↗", "button primary");
+    const link = element("a", fallback ? "Visit Jammie.ai ↗" : "Join Jammie ↗", "button primary");
     link.href = url;
     link.addEventListener("click", () => record("jammie_cta_clicked"));
     const jammie = group("jammie-card morning-jammie",
-      element("p", "Meet Jammie", "kicker"), element("h2", "That was one morning.\nImagine every day."),
-      element("p", "No prompts. No blank documents. No marketing preparation. Just your decisions."),
-      element("p", "This free, one-time prototype uses limited public website information. Jammie prepares work on an ongoing basis, ready for your approval."),
+      element("p", "Meet Jammie", "kicker"), element("h2", "Fresh work tomorrow."),
+      element("p", "See how Jammie prepares new marketing ideas for your brand to review each morning."),
       link);
-    if (fallback) jammie.append(element("p", "Opens the Jammie.ai homepage.", "mono fallback-note"));
     const question = element("fieldset", undefined, "morning-feedback");
     if (approved.length) {
       question.append(element("legend", "Would you actually use this marketing work?"));

@@ -9,7 +9,7 @@ export function buildEditorialLanding({ element, group, heading, button, form, c
   const star = element("span", "✳", "editorial-star");
   star.setAttribute("aria-hidden", "true");
   const pitch = group("hero-pitch", group("hero-intro", title,
-    element("p", "While you were building your business, we prepared your marketing.")),
+    element("p", "Enter your website and get three marketing drafts grounded in what you sell.")),
   group("hero-note", star, element("p", "No prompts.\nNo preparation.\nJust yes or no.", "mono")));
 
   const work = group("editorial-work", form);
