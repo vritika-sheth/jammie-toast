@@ -2,91 +2,42 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta name="description" content="Leave a fresh idea, a customer’s perspective or a spare chair for someone building a brand.">
-  <meta property="og:title" content="jammie’s breakfast table">
-  <meta property="og:description" content="Good ideas are better shared. A little something for the person building a brand.">
-  <title>jammie’s breakfast table</title>
-  <link href="https://fonts.googleapis.com/css2?family=Anton&family=Hanken+Grotesk:wght@400;600;800&family=JetBrains+Mono&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./breakfast.css">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="A prepared marketing brief, three creative decisions, and the final call in your hands.">
+  <meta property="og:title" content="Jammie — The Decision Room">
+  <meta property="og:description" content="Jammie does the thinking. You make the call.">
+  <title>Jammie — The Decision Room</title>
+  <link rel="icon" href="./decision-mark.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Anton&family=Hanken+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./decision-room.css">
 </head>
 <body>
-  <div class="wrap">
-    <header class="top">
-      <span class="logo">jammie</span>
-      <span class="pill">breakfast table</span>
-    </header>
-    <main>
-      <section class="card breakfast" aria-label="Jammie’s breakfast table">
-        <div class="table-scene" id="table-scene" data-scene="empty">
-          <svg viewBox="0 0 382 189" role="img" aria-labelledby="table-title">
-            <title id="table-title">Jammie Toast at a breakfast table with a pot of jam and a spare chair</title>
-            <defs>
-              <pattern id="gingham" width="18" height="18" patternUnits="userSpaceOnUse">
-                <path d="M0 0h9v18H0zm0 0h18v9H0z" fill="#c8323a" opacity=".16"/>
-              </pattern>
-            </defs>
-            <rect width="382" height="189" fill="#fdf3e1"/>
-            <path d="M23 54V33q0-20 20-20h16q20 0 20 20v21z" fill="#ffe5ac" stroke="#1a1213" stroke-width="3"/>
-            <path d="M51 15v38m-27-20h54m-61 22h69" fill="none" stroke="#1a1213" stroke-width="2" stroke-linecap="round"/>
-            <path d="M310 18h49v9h-49zm-4 56h61v6h-61z" fill="#c8323a" stroke="#1a1213" stroke-width="2"/>
-            <path d="M327 71V53c-14-1-19-8-17-15 14 1 19 8 17 15 1-15 8-20 17-22 3 11-5 19-17 22m-13 8h27l-5 12h-17z" fill="#e9b75e" stroke="#1a1213" stroke-linejoin="round" stroke-width="2"/>
-            <path d="M0 155h382v34H0z" fill="#f1d6ad"/><path d="M0 155h382" stroke="#ad793d" stroke-dasharray="5 6"/>
-            <ellipse cx="192" cy="177" rx="140" ry="8" fill="#1a1213" opacity=".13"/>
-            <g stroke="#1a1213" stroke-width="3" stroke-linejoin="round">
-              <path d="m90 141-8 35h8l13-35m178 0 12 35h8l-8-35" fill="#c98a35"/>
-              <path d="M69 132 93 109h205l31 23v15H69z" fill="#e9b75e"/>
-              <path d="M69 132h260v15H69z" fill="#c98a35"/>
-              <path d="m105 110 138 0 37 22H83z" stroke="none" fill="url(#gingham)"/>
-              <path d="M83 132h197" fill="none"/>
-            </g>
-            <g class="table-jar" stroke="#1a1213" stroke-width="2">
-              <path d="M249 92h26l4 24q0 8-8 8h-17q-8 0-8-8z" fill="#c8323a"/>
-              <rect x="247" y="88" width="30" height="7" rx="3" fill="#ffe27a"/>
-              <path d="M250 104h25v12h-25z" fill="#fffaf0"/>
-              <path d="M258 110q4-5 8 0-4 6-8 0z" fill="#c8323a" stroke="none"/>
-            </g>
-            <g class="table-note" stroke="#1a1213" stroke-width="2.5" stroke-linejoin="round">
-              <path d="m193 105 37-8 5 22-37 8z" fill="#fffaf0"/>
-              <path d="m194 106 23 8 12-16" fill="none"/>
-              <path class="table-note-sheet" d="m197 105 1-16 25-4 3 15-9 11z" fill="#fffaf0"/>
-            </g>
-            <g class="table-chair" stroke="#1a1213" stroke-width="3" stroke-linejoin="round">
-              <g class="table-guest"><circle cx="298" cy="123" r="12" fill="#e9b75e"/><path d="M278 155q2-20 20-20t19 20" fill="#c8323a"/></g>
-              <path d="m276 156-4 22h6l8-21m29-1 5 22h6l-3-22m-46-4h47l-2 9h-44z" fill="#c98a35"/>
-              <path d="M277 136h44l-3 20h-38z" fill="#e9b75e"/>
-              <path d="m283 144 32 0" stroke="#a82a31" stroke-width="2" stroke-linecap="round"/>
-            </g>
-          </svg>
-          <div class="table-toast" id="table-toast" aria-hidden="true"></div>
-          <span class="table-jam" aria-hidden="true"></span>
-        </div>
-        <div id="panel"></div>
-        <div id="feedback" class="feedback" role="status"></div>
-        <textarea id="manual-copy" class="manual-copy" readonly hidden aria-label="Text to copy"></textarea>
-        <noscript><p>Enable JavaScript to leave or open a breakfast invitation.</p></noscript>
-      </section>
-      <section class="card discovery" id="discovery" hidden aria-labelledby="discovery-title">
-        <h2 id="discovery-title">what if your brand woke up to fresh ideas every morning?</h2>
-        <p>every morning, jammie brings your brand ready-to-approve ideas for ads, your store and creatives. no prompts. nothing ships without your yes.</p>
-        <a class="btn" id="jammie-link" href="https://jammie.ai/">meet your marketing teammate</a>
-        <p class="mono" id="waitlist-note"></p>
-        <button type="button" class="btn alt" id="discover-pass">pass the toast</button>
-      </section>
-      <section class="card board" aria-labelledby="board-title">
-        <h2 id="board-title">daily freshness board</h2>
-        <p class="mono" id="board-status">Activity in this tab today. Community totals are unavailable.</p>
-        <dl id="board-counts"></dl>
-      </section>
-      <details class="card legacy" id="legacy">
-        <summary>check your own creative freshness</summary>
-        <p class="mono">Three private questions for a quick gut-check. No names or uploads.</p>
-        <div id="legacy-content"></div>
-      </details>
-    </main>
-    <footer class="mono">you bring the toast. we bring the jam.</footer>
-  </div>
-  <script type="module" src="./breakfast.mjs"></script>
+  <header class="top shell">
+    <a class="wordmark" href="./" aria-label="Jammie Decision Room home">
+      <img src="./decision-mark.svg" alt="" width="31" height="31">
+      <span>jammie<span class="wordmark-period">.</span></span>
+    </a>
+    <span class="room-name">The Decision Room</span>
+    <span class="demo-label"><span></span> Curated demo</span>
+  </header>
+  <main class="shell" id="screen">
+    <section class="landing">
+      <div>
+        <p class="kicker">Creative review workspace</p>
+        <h1>The marketing is ready. <em>Make the call.</em></h1>
+        <p class="intro">Step inside a prepared marketing brief. Review the decisions, trust your judgment and discover what working with a marketing teammate could feel like.</p>
+      </div>
+    </section>
+    <noscript><p>Enable JavaScript to review a prepared brief.</p></noscript>
+  </main>
+  <footer class="shell footer">
+    <span>Jammie does the thinking. You make the call.</span>
+    <span>Illustrative work. Nothing is published.</span>
+  </footer>
+  <script type="module" src="./decision-room.mjs"></script>
 </body>
 </html>
