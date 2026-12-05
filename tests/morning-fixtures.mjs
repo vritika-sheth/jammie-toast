@@ -20,6 +20,7 @@ export function generated() {
       deliverable: {
         angle: "A single pack moves from work to evening plans.",
         hook: "Laptop out. Evening on.",
+        headline: "One pack for both sides of your day.",
         copy: "Carry your laptop to work, then slide out the sleeve and take a lighter pack into the evening. Meet the Field Kit day pack.",
         visual: "A tabletop cut from the work setup to an evening walk.",
         storyboard: ["Frame 1: slip the laptop and sleeve into the pack.", "Frame 2: lift out the sleeve at the end of work.", "Frame 3: show the pack on an evening walk."],

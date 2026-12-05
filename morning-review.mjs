@@ -6,7 +6,7 @@ const fieldLabels = {
 };
 
 const fieldOrder = {
-  advertising: ["angle", "hook", "copy", "visual", "storyboard", "cta"],
+  advertising: ["angle", "hook", "headline", "copy", "visual", "storyboard", "cta"],
   website: ["headline", "supportingCopy", "placement", "cta"],
   campaign: ["concept", "message", "variations"],
 };
@@ -45,19 +45,26 @@ export function morningMarkdown(review) {
     "", "Website: " + review.brief.sourceUrl,
     "", "Approved drafts from a one-time prototype brief. Nothing was published.", "",
   ];
-  for (const proposal of approved) {
-    lines.push(`## ${markdownText(proposal.category)}: ${markdownText(proposal.title)}`, "",
-      markdownText(proposal.action), "", "**Reasoning:** " + markdownText(proposal.reasoning), "");
-    for (const [label, value] of workFields(proposal)) {
-      lines.push(`### ${label}`, "");
-      if (!Array.isArray(value)) lines.push(markdownText(value));
-      else value.forEach((item, index) => lines.push(typeof item === "string"
-        ? `${index + 1}. ${markdownText(item)}`
-        : `${index + 1}. ${markdownText(item.format)} — ${markdownText(item.hook)}\n   ${markdownText(item.draft)}\n   CTA: ${markdownText(item.cta)}`));
-      lines.push("");
-    }
-    lines.push("**Observed evidence:**", "", ...proposal.evidence.map(item => `- ${markdownText(item.text)} (${item.sourceUrl})`),
-      "", "**Limitations:** " + markdownText(proposal.limitations), "");
+  for (const proposal of approved) lines.push(proposalMarkdown(proposal), "");
+  return lines.join("\n");
+}
+
+export function proposalMarkdown(proposal) {
+  const lines = [];
+  lines.push(`## ${markdownText(proposal.category)}: ${markdownText(proposal.title)}`, "",
+    markdownText(proposal.action), "", "**Reasoning:** " + markdownText(proposal.reasoning), "");
+  if (proposal.currentWording?.length) {
+    lines.push("**Current website wording:**", "", ...proposal.currentWording.map(item => `- ${markdownText(item.text)} (${item.sourceUrl})`), "");
   }
+  for (const [label, value] of workFields(proposal)) {
+    lines.push(`### ${label}`, "");
+    if (!Array.isArray(value)) lines.push(markdownText(value));
+    else value.forEach((item, index) => lines.push(typeof item === "string"
+      ? `${index + 1}. ${markdownText(item)}`
+      : `${index + 1}. ${markdownText(item.format)} — ${markdownText(item.hook)}\n   ${markdownText(item.draft)}\n   CTA: ${markdownText(item.cta)}`));
+    lines.push("");
+  }
+  lines.push("**Observed evidence:**", "", ...proposal.evidence.map(item => `- ${markdownText(item.text)} (${item.sourceUrl})`),
+    "", "**Limitations:** " + markdownText(proposal.limitations), "");
   return lines.join("\n");
 }

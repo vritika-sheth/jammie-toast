@@ -1,6 +1,6 @@
 # Jammie — Your First Morning
 
-Your business. Your decisions. Our preparation. Enter a public website, review three prepared marketing drafts, and copy or download only what you approve. This is a hackathon prototype that preserves Vritika Sheth’s Jammie Toast visual identity and Pranay Sah’s Decision Room. Fictional sample briefs, same-device review and editorial perspectives remain available independently of the API.
+Your business. Your decisions. Our preparation. Enter a public website, review three prepared marketing drafts, and copy, download or print only what you approve. This is a hackathon prototype that preserves Vritika Sheth’s Jammie Toast visual identity and Pranay Sah’s Decision Room. Fictional sample briefs, same-device review and editorial perspectives remain available independently of the API.
 
 ## Run and configure
 
@@ -22,6 +22,14 @@ The fetcher analyzes one HTML document plus robots checks. It uses no cookies, a
 The provider receives a bounded set of extracted public snippets, separate from its instructions. Strict structured validation enforces references to real extracted evidence and rejects incomplete drafts. This reduces prompt-injection risk. It does not verify every product claim or guarantee the factual accuracy of generated drafts. Review copy before using it. Provider credentials are never sent to the browser. The site and provider stages each have bounded deadlines.
 
 Rate limits are per running server instance, with in-memory request buckets and a concurrency limit. A public paid deployment should also use a centralized Vercel Firewall rate rule or equivalent quota controls. No Supabase migration or writes are required.
+
+## Editorial review studio
+
+The landing page uses an original geometric wordmark and an optimized, generated campaign still life. The review studio uses HTML/CSS mockups with a keyboard-, pointer- and touch-operable comparison. Website comparisons quote observed public wording. Ads and campaigns compare proposed treatments and show recommendation-specific formats. Fictional briefs and the landing comparison are visibly labeled examples.
+
+The client opts into newline-delimited JSON progress from the Node function. The existing JSON response remains available for other callers. Status changes reflect website retrieval, evidence extraction, provider generation and final validation. Approved drafts support individual copy, bulk Markdown and a print layout.
+
+Browser captures: [desktop](docs/screenshots/premium-desktop.jpg), [tablet](docs/screenshots/premium-tablet.jpg), [mobile](docs/screenshots/premium-mobile.jpg), [review studio](docs/screenshots/premium-studio-desktop.jpg) and [approved portfolio](docs/screenshots/premium-portfolio-desktop.jpg). Studio and portfolio captures use mocked provider drafts.
 
 ## Analytics
 

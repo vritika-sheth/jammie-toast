@@ -71,15 +71,32 @@ function createHandler(overrides = {}) {
       res.setHeader("Retry-After", "600");
       return reply(res, 429, { code: "rate_limit", message: "The review service has reached its request limit. Try again later or use sample mode." });
     }
+    const streaming = req.headers.accept === "application/x-ndjson";
+    if (streaming) {
+      res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
+      res.setHeader("Cache-Control", "no-store, no-transform");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+    }
+    const message = value => JSON.stringify(value) + "\n";
+    const stage = name => { if (streaming) res.write(message({ stage: name })); };
+    const finish = (status, value) => streaming
+      ? res.end(message(status === 200 ? { brief: value } : { error: value }))
+      : reply(res, status, value);
     active++;
     try {
+      stage("reading");
       const published = await (overrides.readWebsite ?? fetchPublicWebsite)(url.href);
+      stage("positioning");
       const evidence = extractEvidence(published);
-      const brief = await (overrides.generate ?? generateBrief)(evidence, { key: providerKey, model: process.env.OPENAI_MODEL || "gpt-4o-mini" });
-      return reply(res, 200, brief);
+      stage("preparing");
+      const brief = await (overrides.generate ?? generateBrief)(evidence, {
+        key: providerKey, model: process.env.OPENAI_MODEL || "gpt-4o-mini",
+        onValidate: () => stage("organizing"),
+      });
+      return finish(200, brief);
     } catch (error) {
-      if (error instanceof MorningError) return reply(res, error.status, { code: error.code, message: error.message });
-      return reply(res, 502, { code: "unavailable", message: "The brief could not be prepared. Retry or explore a sample brief." });
+      if (error instanceof MorningError) return finish(error.status, { code: error.code, message: error.message });
+      return finish(502, { code: "unavailable", message: "The brief could not be prepared. Retry or explore a sample brief." });
     } finally { active--; }
   };
 }

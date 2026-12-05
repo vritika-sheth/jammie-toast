@@ -1,6 +1,10 @@
-import { approvedProposals, morningMarkdown, moveMorning, startMorning, voteMorning, workFields } from "./morning-review.mjs";
+import { approvedProposals, morningMarkdown, moveMorning, startMorning, voteMorning, workFields, proposalMarkdown } from "./morning-review.mjs";
 
-export function createMorningRoom({ element, group, button, heading, mount, sample, preview, track, destination }) {
+import { buildEditorialLanding, enhanceEditorial } from "./editorial-landing.mjs";
+import { createCreativeStudio, createSampleStudio, studioCategory } from "./creative-studio.mjs";
+import { morningStages, readMorningResponse } from "./morning-progress.mjs";
+
+export function createMorningRoom({ element, group, button, heading, mount, sample, track, destination }) {
   let website = "";
   let run;
   let pending;
@@ -15,11 +19,14 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
     const form = element("form", undefined, "morning-form");
     const input = element("input");
     Object.assign(input, { id: "business-website", type: "text", inputMode: "url", autocomplete: "url",
-      placeholder: "example.com", required: true, maxLength: 1200, value: website, spellcheck: false });
+      placeholder: "https://yourbrand.com", required: true, maxLength: 1200, value: website, spellcheck: false });
     input.setAttribute("aria-describedby", "website-boundary");
-    const label = element("label", "Public business website");
+    const label = element("label", "Your business website / 01");
     label.htmlFor = input.id;
-    const submit = element("button", error ? "Retry my morning brief" : "Prepare my morning brief", "button primary");
+    const submit = element("button", undefined, "button primary");
+    const arrow = element("span", "↗", "entry-arrow");
+    arrow.setAttribute("aria-hidden", "true");
+    submit.append(element("span", error ? "Retry my morning brief" : "Prepare my marketing", "entry-cta-label"), arrow);
     submit.type = "submit";
     submit.dataset.action = "prepare-morning";
     const reassurance = element("p", "Public website only. No signup. Nothing gets published.", "mono entry-note");
@@ -35,18 +42,9 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
       website = input.value.trim();
       if (website) void prepare();
     });
-    const view = element("section", undefined, "landing morning-landing");
-    const intro = group("landing-copy",
-      element("p", "Your First Morning", "kicker"),
-      heading(["You’ve got a business to build.", "Let us prepare the marketing."]),
-      element("p", "Enter your website and get three prepared marketing moves for your brand. Just say yes or no.", "intro"),
-      form,
-      button("Explore an example brief", "sample", sample, "text-button"));
-    const example = preview();
-    const labelExample = element("p", "Sample proposal · Fictional brand", "kicker sample-preview-label");
-    example.prepend(labelExample);
-    view.append(group("landing-grid", intro, example));
+    const view = buildEditorialLanding({ element, group, heading, button, form, comparison: () => createSampleStudio(element, group), sample });
     mount(view, focus);
+    enhanceEditorial(view);
     if (error) input.focus({ preventScroll: true });
   }
 
@@ -56,21 +54,39 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
     pending = controller;
     const timer = setTimeout(() => controller.abort(), 27_000);
     const page = element("section", undefined, "inner morning-loading");
-    const status = element("p", "Reading your public website and preparing three proposals.", "intro");
+    const status = element("p", "Requesting your brief", "mono processing-status");
     status.setAttribute("role", "status");
-    page.append(element("p", "Your First Morning", "kicker"), heading("Preparing your morning brief."), status,
-      button("Cancel", "cancel-morning", () => landing(true)),
-      button("Explore an example brief", "sample", () => { pending = null; controller.abort(); sample(); }, "text-button"));
+    const steps = element("ol", undefined, "processing-stages");
+    const rows = morningStages.map(([, label], index) => {
+      const row = element("li");
+      row.append(element("span", `0${index + 1}`, "mono"), element("span", label));
+      steps.append(row);
+      return row;
+    });
+    let activeStage = -1;
+    function updateStage(name) {
+      const index = morningStages.findIndex(([stage]) => name === stage);
+      if (index <= activeStage) return;
+      activeStage = index;
+      status.textContent = morningStages[index][1];
+      rows.forEach((row, position) => {
+        row.dataset.state = position < index ? "complete" : position === index ? "active" : "pending";
+        if (position === index) row.setAttribute("aria-current", "step");
+        else row.removeAttribute("aria-current");
+      });
+    }
+    page.append(element("p", "Your First Morning / In progress", "kicker"), heading("Preparing tomorrow."), status, steps,
+      group("entry-actions", button("Cancel", "cancel-morning", () => landing(true)),
+        button("Explore an example brief", "sample", () => { pending = null; controller.abort(); sample(); }, "text-button")));
     mount(page);
     record("website_analysis_started");
     try {
       const response = await fetch("/api/morning", {
-        method: "POST", headers: { "Content-Type": "application/json" },
+        method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
         body: JSON.stringify({ url: website }), signal: controller.signal,
       });
-      const body = await response.json();
+      const body = await readMorningResponse(response, updateStage);
       if (pending !== controller) return;
-      if (!response.ok) throw new Error(typeof body.message === "string" ? body.message : "");
       if (!Array.isArray(body.proposals) || body.proposals.map(item => item.id).join(",") !== "advertising,website,campaign") {
         throw new Error("");
       }
@@ -131,7 +147,7 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
     const page = element("section", undefined, "review morning-review");
     const badge = element("span", `Proposal ${index + 1} of 3 · ${run.votes.filter(Boolean).length} reviewed`, "mono");
     const choices = group("decision-actions");
-    for (const [vote, label, style] of [["yes", "YES — Approve", "primary"], ["no", "NO — Decline", "secondary"]]) {
+    for (const [vote, label, style] of [["yes", "Approve direction", "primary"], ["no", "Decline direction", "secondary"]]) {
       const control = button(label, `morning-${vote}`, event => {
         if (event.detail > 1 || run.position !== index) return;
         run = voteMorning(run, item.id, vote);
@@ -143,22 +159,28 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
           result();
         }
       }, style);
+      control.replaceChildren(element("strong", vote.toUpperCase()), element("span", label));
       if (run.votes[index]) control.setAttribute("aria-pressed", String(run.votes[index] === vote));
       choices.append(control);
     }
     const navigation = group("entry-actions");
     if (index > 0) navigation.append(button("Previous proposal", "morning-previous", () => { run = moveMorning(run, index - 1); proposal(); }, "text-button"));
     if (!run.votes.includes(null)) navigation.append(button("Back to my brief", "morning-back", result, "text-button"));
-    const card = group("morning-proposal",
-      group("morning-context",
-        element("p", item.category, "kicker"), heading(item.title, "proposal-title"),
-        element("h2", "Proposed action"), element("p", item.action),
-        element("h2", "Why this direction"), element("p", item.reasoning),
-        sources(item), element("p", item.limitations, "muted morning-limit")),
-      group("morning-deliverable", element("h2", "Prepared draft"), work(item)));
+    const deliverable = element("details", undefined, "prepared-work");
+    deliverable.append(element("summary", "Read the complete prepared draft"), work(item));
+    const details = group("morning-context",
+      element("p", studioCategory[item.id], "kicker"), heading(item.title, "proposal-title"),
+      element("h2", "Proposed action"), element("p", item.action),
+      element("h2", "Why this direction"), element("p", item.reasoning),
+      deliverable, sources(item), element("p", item.limitations, "muted morning-limit"),
+      group("morning-approve", choices,
+        element("p", "Approval adds this recommendation to your brief. Nothing is published.", "mono review-disclaimer"), navigation));
+    if (run.votes[index]) {
+      details.prepend(element("span", run.votes[index] === "yes" ? "Approved" : "Declined", "decision-badge " + run.votes[index]));
+    }
+    const card = group("morning-proposal", createCreativeStudio(element, group, item, run.brief.brand), details);
     page.append(group("review-top", group("brief-brand", element("span", run.brief.brand),
-      element("span", "Personalized prototype · Public website only")), badge), card,
-      group("morning-approve", choices, element("p", "Approval adds this recommendation to your brief. Nothing is published.", "mono review-disclaimer"), navigation));
+      element("span", "Personalized prototype · Public website only")), badge), card);
     mount(page);
   }
 
@@ -166,38 +188,49 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
     const approved = approvedProposals(run);
     const page = element("section", undefined, "result-page morning-result");
     const summary = group("result-title",
-      element("p", "Your First Morning · Review complete", "kicker"), heading("Your morning brief."),
+      element("p", "Your First Morning · Review complete", "kicker"), heading("The work is ready."),
       element("p", approved.length
         ? `${approved.length} approved · ${3 - approved.length} declined. Your drafts are ready to take away.`
         : "You declined all three proposals. Your brief is empty.", "intro"));
     const cards = element("div", undefined, "morning-result-grid");
-    for (const item of approved) {
-      const card = element("article", undefined, "results-card morning-approved");
-      card.append(element("p", item.category, "kicker"), element("h2", item.title),
-        element("p", item.action), work(item), sources(item), element("p", item.limitations, "muted morning-limit"));
-      cards.append(card);
-    }
     const status = element("p", "", "mono entry-note");
     status.setAttribute("role", "status");
     const actions = group("entry-actions");
+    async function copyText(content, label, container) {
+      try {
+        await navigator.clipboard.writeText(content);
+        status.textContent = label + " copied.";
+        record("brief_copied");
+      } catch {
+        let manual = container.querySelector(".morning-manual");
+        if (!manual) {
+          manual = element("textarea", undefined, "morning-manual");
+          Object.assign(manual, { readOnly: true });
+          manual.setAttribute("aria-label", label + " to copy");
+          container.append(manual);
+        }
+        manual.value = content;
+        status.textContent = "Clipboard unavailable. Select and copy the text below.";
+        manual.focus();
+        manual.select();
+      }
+    }
+    for (const item of approved) {
+      const card = element("article", undefined, "results-card morning-approved");
+      const evidence = sources(item);
+      evidence.open = true;
+      const tools = group("portfolio-tools");
+      tools.append(button("Copy deliverable", `copy-${item.id}`, () => copyText(proposalMarkdown(item), item.category, tools)));
+      card.append(group("portfolio-intro", element("p", studioCategory[item.id], "kicker"),
+        element("h2", item.title), createCreativeStudio(element, group, item, run.brief.brand, { interactive: false })),
+      group("portfolio-detail", element("p", item.action), work(item), evidence,
+        element("p", item.limitations, "muted morning-limit"), tools));
+      cards.append(card);
+    }
     if (approved.length) {
       const content = morningMarkdown(run);
-      actions.append(button("Copy approved brief", "copy-morning", async () => {
-        try {
-          await navigator.clipboard.writeText(content);
-          status.textContent = "Approved brief copied.";
-          record("brief_copied");
-        } catch {
-          if (page.querySelector("textarea")) return;
-          const manual = element("textarea");
-          Object.assign(manual, { value: content, readOnly: true, className: "morning-manual" });
-          manual.setAttribute("aria-label", "Approved brief to copy");
-          actions.after(manual);
-          status.textContent = "Clipboard unavailable. Select and copy the brief below.";
-          manual.focus();
-          manual.select();
-        }
-      }, "primary"), button("Download Markdown", "download-morning", () => {
+      actions.append(button("Copy approved brief", "copy-morning", () => copyText(content, "Approved brief", actions), "primary"),
+      button("Download Markdown", "download-morning", () => {
         const url = URL.createObjectURL(new Blob([content], { type: "text/markdown;charset=utf-8" }));
         const download = element("a");
         Object.assign(download, { href: url, download: "jammie-first-morning.md" });
@@ -207,7 +240,7 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         record("brief_downloaded");
         status.textContent = "Markdown download requested.";
-      }));
+      }), button("Print brief", "print-morning", () => window.print()));
     }
     const revise = group("morning-revise", element("h2", "Revisit your calls"));
     const links = group("entry-actions");
@@ -220,17 +253,18 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
     revise.append(links, button("Start a new session", "new-morning", () => { website = ""; landing(true); }, "text-button"));
 
     const { url, fallback } = destination();
-    const link = element("a", "Meet your marketing teammate", "button primary");
+    const link = element("a", "Meet Jammie ↗", "button primary");
     link.href = url;
     link.addEventListener("click", () => record("jammie_cta_clicked"));
     const jammie = group("jammie-card morning-jammie",
-      element("p", "Meet Jammie", "kicker"), element("h2", "That was one morning. Imagine this every day."),
-      element("p", "You didn’t have to start from scratch. The marketing preparation was already done. Jammie brings this approach to your business every morning."),
+      element("p", "Meet Jammie", "kicker"), element("h2", "That was one morning.\nImagine every day."),
+      element("p", "No prompts. No blank documents. No marketing preparation. Just your decisions."),
       element("p", "This free, one-time prototype uses limited public website information. Jammie prepares work on an ongoing basis, ready for your approval."),
       link);
     if (fallback) jammie.append(element("p", "Opens the Jammie.ai homepage.", "mono fallback-note"));
     page.append(summary, actions, status, cards, revise, jammie);
     mount(page);
+    enhanceEditorial(page);
   }
 
   return { landing };
