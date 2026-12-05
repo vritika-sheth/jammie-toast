@@ -63,7 +63,7 @@ export async function resolvePublicHost(host, resolve = lookup) {
   if (!current.length || current.some(entry => !isPublicAddress(entry.address) || isIP(entry.address) !== entry.family)) {
     throw new MorningError("restricted_host", "This address does not resolve exclusively to public internet addresses.", 400);
   }
-  return current[0];
+  return current.find(entry => entry.family === 4) ?? current[0];
 }
 
 export function pinnedLookup(targetHost, pinned) {
@@ -163,9 +163,9 @@ export function robotsAllows(text, pathname) {
   return winner?.allow ?? true;
 }
 
-export async function fetchPublicWebsite(input, { resolve = lookup, request = requestPublic, timeoutMs = 7000 } = {}) {
+export async function fetchPublicWebsite(input, { resolve = lookup, request = requestPublic, timeoutMs = 7000, sameOrigin, deadline } = {}) {
   let url = normalizeWebsite(input);
-  const signal = AbortSignal.timeout(timeoutMs);
+  const signal = deadline ?? AbortSignal.timeout(timeoutMs);
   const robots = new Map();
   const get = async (target, types, maxBytes) => {
     const pinned = await withDeadline(resolvePublicHost(target.hostname, resolve), signal);
@@ -173,11 +173,13 @@ export async function fetchPublicWebsite(input, { resolve = lookup, request = re
   };
   try {
     for (let count = 0; count <= 3; count++) {
+      if (sameOrigin && url.origin !== sameOrigin) throw inaccessible();
       if (!robots.has(url.origin)) {
         let policyUrl = new URL("/robots.txt", url);
         let policy = await get(policyUrl, ["text/plain"], 48_000);
         for (let hop = 0; hop < 2 && redirectCodes.has(policy.status) && policy.location; hop++) {
           policyUrl = normalizeWebsite(policy.location, policyUrl);
+          if (sameOrigin && policyUrl.origin !== sameOrigin) throw inaccessible();
           policy = await get(policyUrl, ["text/plain"], 48_000);
         }
         if (policy.status === 404 || policy.status === 410) robots.set(url.origin, "");
@@ -192,6 +194,9 @@ export async function fetchPublicWebsite(input, { resolve = lookup, request = re
         if (count === 3 || !page.location) throw inaccessible();
         url = normalizeWebsite(page.location, url);
         continue;
+      }
+      if ([401, 403, 429, 451].includes(page.status)) {
+        throw new MorningError("website_access", "This site restricted automated access. Provide another public product page or paste public copy.");
       }
       if (page.status !== 200 || !page.body) throw inaccessible();
       if (/(?:^|[\s,:])noai(?:$|[\s,])/i.test(String(page.robots ?? ""))) {

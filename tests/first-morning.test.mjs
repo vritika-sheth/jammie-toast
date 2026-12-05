@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { fetchPublicWebsite, isPublicAddress, normalizeWebsite, pinnedLookup, resolvePublicHost, robotsAllows } from "../server/public-site.mjs";
-import { extractEvidence } from "../server/evidence.mjs";
+import { extractEvidence, extractPastedEvidence, retrieveEvidence } from "../server/evidence.mjs";
 import { generateBrief, validateBrief } from "../server/generate-brief.mjs";
 import { approvedProposals, morningMarkdown, moveMorning, startMorning, voteMorning } from "../morning-review.mjs";
 import { generated, html, publicUrl } from "./morning-fixtures.mjs";
@@ -89,11 +89,11 @@ test("provider gets untrusted evidence in data role and can only return validate
   assert.equal(brief.proposals[1].evidence[0].sourceUrl,publicUrl);
   const bad = generated();
   bad.advertising.evidenceIds = ["E99"];
-  assert.throws(() => validateBrief(bad,evidence()), {code:"provider_unavailable"});
+  assert.throws(() => validateBrief(bad,evidence()), {code:"invalid_ai_output"});
   const incomplete = generated();
   incomplete.campaign.deliverable.variations.pop();
-  assert.throws(() => validateBrief(incomplete,evidence()), {code:"provider_unavailable"});
-  await assert.rejects(generateBrief(evidence(),{key:"test", fetchImpl:async()=>new Response("",{status:429})}), {code:"provider_unavailable"});
+  assert.throws(() => validateBrief(incomplete,evidence()), {code:"invalid_ai_output"});
+  await assert.rejects(generateBrief(evidence(),{key:"test", fetchImpl:async()=>new Response("",{status:429})}), {code:"provider_rate_limit"});
   await assert.rejects(waitForTimeout(() => generateBrief(evidence(),{key:"test", timeoutMs:10, fetchImpl:async (_, {signal}) =>
     new Promise((_, reject) => signal.addEventListener("abort",()=>reject(signal.reason)))})), {code:"provider_timeout"});
 });
@@ -124,6 +124,9 @@ test("HTTP API handles configuration, validation, provider errors and successful
   try {
     const origin = "http://127.0.0.1:" + server.address().port;
     const call = (path,url=publicUrl) => fetch(origin+path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({url})});
+    const status = async path => (await fetch(origin + path)).json();
+    assert.deepEqual(await status("/disabled"), { status: "unavailable" });
+    assert.deepEqual(await status("/"), { status: "configured" });
     assert.equal((await call("/disabled")).status,503);
     assert.equal((await call("/limited")).status,429);
     assert.equal((await call("/", "http://127.0.0.1")).status,400);
@@ -142,6 +145,14 @@ test("HTTP API handles configuration, validation, provider errors and successful
     const brief = await readMorningResponse(await stream("/"), stage => seen.push(stage));
     assert.deepEqual(seen, ["reading", "positioning", "preparing", "organizing"]);
     assert.equal(brief.brand,"Field Kit");
+    const pasted = await fetch(origin+"/",{ method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
+      mode:"pasted",copy:"Our day pack includes a removable sleeve for a laptop. Take the sleeve out before you pack for an evening walk around town.",
+    }) });
+    const fromCopy = await pasted.json();
+    assert.equal(fromCopy.sourceMode,"pasted");
+    assert.equal(fromCopy.sourceUrl,null);
+    assert.equal(fromCopy.proposals[0].evidence[0].label,"Founder-supplied public copy");
+
     const failedStages = [];
     await assert.rejects(readMorningResponse(await stream("/fail"), stage => failedStages.push(stage)),/could not be prepared/);
     assert.deepEqual(failedStages,["reading"]);
@@ -161,4 +172,57 @@ test("creative previews use observed website wording and actual draft treatments
   const series = previewPlan(campaign);
   assert.deepEqual(series.options.map(option => option.headline), campaign.deliverable.variations.map(item => item.hook));
   assert.notEqual(series.alternate("variation-1").headline, series.options[0].headline);
+});
+
+test("provider failures use safe, distinct codes without exposing upstream details", async () => {
+  for (const [status, details, code] of [
+    [401, "invalid_api_key", "invalid_provider_credentials"],
+    [403, "access", "invalid_provider_credentials"],
+    [429, "insufficient_quota", "provider_credits"],
+    [429, "rate_limit_exceeded", "provider_rate_limit"],
+    [404, "model_not_found", "provider_configuration"],
+    [503, "upstream_error", "provider_network"],
+  ]) {
+    await assert.rejects(generateBrief(evidence(), {
+      key: "test", fetchImpl: async () => Response.json({ error: { code: details, message: "internal-only" } }, { status }),
+    }), error => error.code === code && !error.message.includes("internal-only"));
+  }
+  await assert.rejects(generateBrief(evidence(), {
+    key: "test", fetchImpl: async () => Response.json({ choices: [{ finish_reason: "stop", message: { content: "{" } }] }),
+  }), { code: "invalid_ai_output" });
+  await assert.rejects(generateBrief(evidence(), {
+    key: "test", fetchImpl: async () => { throw new TypeError("private network detail"); },
+  }), { code: "provider_network" });
+});
+
+test("insufficient homepage can lead to one same-origin product page with verified provenance", async () => {
+  const product = "<script type='application/ld+json'>" + JSON.stringify({
+    "@type":"Product", name:"Modular Day Pack", category:"Travel bags",
+    description:"A day pack with a removable laptop sleeve designed to keep weekday commutes simple.",
+  }) + "</script>";
+  const visits = [];
+  const result = await retrieveEvidence(publicUrl, { readWebsite: async (url, options) => {
+    visits.push([url, options.sameOrigin]);
+    return {url, html: visits.length === 1
+      ? '<a href="https://other.brand.com/products/offsite">Offsite</a><a href="/products/day-pack?session=private">Day pack</a>'
+      : product};
+  }});
+  assert.deepEqual(visits, [[publicUrl, undefined], [publicUrl + "products/day-pack", new URL(publicUrl).origin]]);
+  assert.equal(result.sourceUrl, visits[1][0]);
+  assert.ok(result.observations.some(item => item.label === "Public product category" && item.text === "Travel bags"));
+  assert.throws(() => extractEvidence({url: publicUrl, html: '<meta name="robots" content="noai">' + product}), { code:"website_access" });
+  assert.equal(extractPastedEvidence("A product description that explains the removable laptop sleeve and the lightweight construction for a weekday commute.").sourceUrl,null);
+});
+
+test("a same-origin product lookup never follows a redirect to another origin", async () => {
+  const targets = [];
+  await assert.rejects(fetchPublicWebsite(publicUrl+"products/item", {
+    sameOrigin: new URL(publicUrl).origin,
+    resolve: async () => [{ address: "93.184.216.34", family: 4 }],
+    request: async url => {
+      targets.push(url.href);
+      return url.pathname === "/robots.txt" ? { status:404 } : { status:302, location:"https://other.brand.com/products/item" };
+    },
+  }), { code:"website_unavailable" });
+  assert.deepEqual(targets, [publicUrl+"robots.txt", publicUrl+"products/item"]);
 });

@@ -21,7 +21,7 @@ function acceptRequest(req) {
 }
 
 async function readInput(req) {
-  const max = 2048;
+  const max = 13_000;
   if (Number(req.headers["content-length"]) > max) throw new Error("Body too large");
   if (req.body !== undefined) {
     const raw = typeof req.body === "string" ? req.body : JSON.stringify(req.body);
@@ -48,10 +48,12 @@ function reply(res, status, value) {
 
 function createHandler(overrides = {}) {
   return async function handler(req, res) {
-    const [{ normalizeWebsite, fetchPublicWebsite, MorningError }, { extractEvidence }, { generateBrief }] =
+    const providerKey = (overrides.key ?? process.env.OPENAI_API_KEY)?.trim();
+    if (req.method === "GET") return reply(res, 200, { status: providerKey ? "configured" : "unavailable" });
+    const [{ normalizeWebsite, fetchPublicWebsite, MorningError }, { retrieveEvidence, extractPastedEvidence }, { generateBrief }] =
       await Promise.all([import("../server/public-site.mjs"), import("../server/evidence.mjs"), import("../server/generate-brief.mjs")]);
     if (req.method !== "POST") {
-      res.setHeader("Allow", "POST");
+      res.setHeader("Allow", "GET, POST");
       return reply(res, 405, { code: "method", message: "Use POST to prepare a brief." });
     }
     if (req.headers["sec-fetch-site"] === "cross-site") return reply(res, 403, { code: "origin", message: "Open the First Morning page to prepare a brief." });
@@ -59,13 +61,21 @@ function createHandler(overrides = {}) {
       return reply(res, 415, { code: "content_type", message: "Send a JSON request." });
     }
     let url;
-    try { url = normalizeWebsite((await readInput(req))?.url); }
-    catch (error) {
-      return reply(res, 400, { code: error.code || "invalid_url", message: error instanceof MorningError ? error.message : "Send a valid public website URL." });
+    let copy;
+    try {
+      const input = await readInput(req);
+      if (input?.mode === "pasted") {
+        if (typeof input.copy !== "string" || input.copy.length > 2_500 || input.copy.trim().length < 80) {
+          throw new MorningError("invalid_copy", "Paste 80–2,500 characters of public product copy.", 400);
+        }
+        copy = input.copy;
+      } else url = normalizeWebsite(input?.url);
+    } catch (error) {
+      return reply(res, 400, { code: error instanceof MorningError ? error.code : "invalid_input",
+        message: error instanceof MorningError ? error.message : "Send a valid public website URL or public product copy." });
     }
-    const providerKey = overrides.key ?? process.env.OPENAI_API_KEY;
-    if (!providerKey?.trim()) {
-      return reply(res, 503, { code: "configuration_unavailable", message: "Personalized briefs are unavailable because the recommendation provider is not configured. Explore a sample brief instead." });
+    if (!providerKey) {
+      return reply(res, 503, { code: "configuration_unavailable", message: "The AI provider is not configured for this deployment. Open an example brief while the project owner connects it." });
     }
     if (!(overrides.rateLimit ?? acceptRequest)(req)) {
       res.setHeader("Retry-After", "600");
@@ -84,10 +94,17 @@ function createHandler(overrides = {}) {
       : reply(res, status, value);
     active++;
     try {
-      stage("reading");
-      const published = await (overrides.readWebsite ?? fetchPublicWebsite)(url.href);
-      stage("positioning");
-      const evidence = extractEvidence(published);
+      let evidence;
+      if (copy) {
+        stage("positioning");
+        evidence = extractPastedEvidence(copy);
+      } else {
+        stage("reading");
+        evidence = await retrieveEvidence(url.href, {
+          readWebsite: overrides.readWebsite ?? fetchPublicWebsite,
+          onExtract: () => stage("positioning"),
+        });
+      }
       stage("preparing");
       const brief = await (overrides.generate ?? generateBrief)(evidence, {
         key: providerKey, model: process.env.OPENAI_MODEL || "gpt-4o-mini",
