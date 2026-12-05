@@ -1,8 +1,11 @@
+import { creativeGallery } from "./studio-gallery.mjs";
+
 export function buildEditorialLanding({ element, group, heading, button, form, comparison, sample }) {
   const view = element("section", undefined, "editorial-landing");
   const masthead = element("img", undefined, "hero-wordmark");
   Object.assign(masthead, { src: "./jammie-wordmark.svg", alt: "", width: 968, height: 218 });
   const title = heading("Tomorrow is already ready.");
+  title.replaceChildren(element("span", "Tomorrow is "), element("span", "already ready."));
   const star = element("span", "✳", "editorial-star");
   star.setAttribute("aria-hidden", "true");
   const pitch = group("hero-pitch", group("hero-intro", title,
@@ -13,8 +16,13 @@ export function buildEditorialLanding({ element, group, heading, button, form, c
   work.id = "experience";
   const cover = element("figure", undefined, "editorial-cover");
   const image = element("img");
-  Object.assign(image, { src: "./campaign-night.jpg", alt: "A chrome desk lamp illuminating proofs in a red-lit studio", width: 1280, height: 853, decoding: "async", fetchPriority: "high" });
-  cover.append(image, element("figcaption", "THE NIGHT SHIFT / JAMMIE STUDIO", "mono"));
+  Object.assign(image, { src: "./campaign-field.jpg", alt: "A red technical daypack against blue steel",
+    width: 960, height: 640, decoding: "async", fetchPriority: "high" });
+  const detail = element("img");
+  Object.assign(detail, { src: "./campaign-citrus.jpg", alt: "An aluminum can and grapefruit under red studio light",
+    width: 960, height: 640, decoding: "async" });
+  cover.append(group("editorial-cover-grid", group("editorial-cover-image", image), group("editorial-cover-image", detail)),
+    element("figcaption", "PRODUCT CAMPAIGNS / JAMMIE STUDIO", "mono"));
   const entry = group("editorial-entry", cover, work);
   work.append(button("Explore an example brief ↗", "sample", () => sample(), "text-button"));
 
@@ -39,7 +47,7 @@ export function buildEditorialLanding({ element, group, heading, button, form, c
     element("p", "SAMPLE MODE / FICTIONAL BRAND", "kicker"), exampleTitle,
     element("p", "See what a prepared recommendation looks like before you enter a website."),
     button("Open the example brief ↗", "sample-preview", () => sample(), "primary")), comparison());
-  view.append(masthead, pitch, entry, how, example);
+  view.append(group("editorial-hero", masthead, pitch, entry), creativeGallery(element, group), how, example);
   return view;
 }
 
@@ -53,7 +61,7 @@ export function enhanceEditorial(view) {
         reveal.unobserve(entry.target);
       }
     }, { threshold: .12 });
-    view.querySelectorAll(".editorial-how, .editorial-example").forEach(section => reveal.observe(section));
+    view.querySelectorAll(".editorial-how, .editorial-example, .gallery-card").forEach(section => reveal.observe(section));
   }
 
   if (matchMedia("(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)").matches) {

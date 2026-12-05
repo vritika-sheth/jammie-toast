@@ -42,7 +42,7 @@ export function morningMarkdown(review) {
   if (review.votes.includes(null) || !approved.length) return "";
   const lines = [
     "# Your First Morning", "", markdownText(review.brief.brand),
-    "", "Website: " + review.brief.sourceUrl,
+    "", review.brief.sourceUrl ? "Website: " + review.brief.sourceUrl : "Source: Public copy supplied by the founder (not independently verified).",
     "", "Approved drafts from a one-time prototype brief. Nothing was published.", "",
   ];
   for (const proposal of approved) lines.push(proposalMarkdown(proposal), "");
@@ -54,7 +54,7 @@ export function proposalMarkdown(proposal) {
   lines.push(`## ${markdownText(proposal.category)}: ${markdownText(proposal.title)}`, "",
     markdownText(proposal.action), "", "**Reasoning:** " + markdownText(proposal.reasoning), "");
   if (proposal.currentWording?.length) {
-    lines.push("**Current website wording:**", "", ...proposal.currentWording.map(item => `- ${markdownText(item.text)} (${item.sourceUrl})`), "");
+    lines.push("**Current website wording:**", "", ...proposal.currentWording.map(item => `- ${markdownText(item.text)} (${item.sourceUrl || "founder-supplied public copy"})`), "");
   }
   for (const [label, value] of workFields(proposal)) {
     lines.push(`### ${label}`, "");
@@ -64,7 +64,7 @@ export function proposalMarkdown(proposal) {
       : `${index + 1}. ${markdownText(item.format)} — ${markdownText(item.hook)}\n   ${markdownText(item.draft)}\n   CTA: ${markdownText(item.cta)}`));
     lines.push("");
   }
-  lines.push("**Observed evidence:**", "", ...proposal.evidence.map(item => `- ${markdownText(item.text)} (${item.sourceUrl})`),
+  lines.push("**Observed evidence:**", "", ...proposal.evidence.map(item => `- ${markdownText(item.text)} (${item.sourceUrl || "founder-supplied public copy"})`),
     "", "**Limitations:** " + markdownText(proposal.limitations), "");
   return lines.join("\n");
 }

@@ -6,84 +6,131 @@ import { morningStages, readMorningResponse } from "./morning-progress.mjs";
 
 export function createMorningRoom({ element, group, button, heading, mount, sample, track, destination }) {
   let website = "";
+  let pasted = "";
+  let providerState = "unknown";
+  const serviceErrors = new Set(["configuration_unavailable", "provider_configuration", "provider_credits", "invalid_provider_credentials"]);
+  const websiteErrors = new Set(["website_access", "website_timeout", "website_unavailable", "insufficient_content"]);
+  const checkProvider = fetch("/api/morning", { signal: AbortSignal.timeout(3500) })
+    .then(async response => response.ok ? (await response.json()).status : null)
+    .catch(() => null);
   let run;
   let pending;
   let completed = false;
 
   const record = (event, proposal) => track(event, { mode: "personalized", proposal });
 
-  function landing(focus = false, error = "") {
+  function landing(focus = false, problem = null, useCopy = false) {
     pending?.abort();
     pending = null;
     run = null;
     const form = element("form", undefined, "morning-form");
-    const input = element("input");
-    Object.assign(input, { id: "business-website", type: "text", inputMode: "url", autocomplete: "url",
+    const input = element(useCopy ? "textarea" : "input");
+    Object.assign(input, useCopy ? { id: "business-website", required: true, minLength: 80, maxLength: 2500,
+      rows: 5, value: pasted, placeholder: "Paste a public product description…" } : { id: "business-website", type: "text", inputMode: "url", autocomplete: "url",
       placeholder: "https://yourbrand.com", required: true, maxLength: 1200, value: website, spellcheck: false });
     input.setAttribute("aria-describedby", "website-boundary");
-    const label = element("label", "Your business website / 01");
+    const label = element("label", useCopy ? "Public product copy / 01" : "Your business website / 01");
     label.htmlFor = input.id;
     const submit = element("button", undefined, "button primary");
     const arrow = element("span", "↗", "entry-arrow");
     arrow.setAttribute("aria-hidden", "true");
-    submit.append(element("span", error ? "Retry my morning brief" : "Prepare my marketing", "entry-cta-label"), arrow);
+    submit.append(element("span", problem && !serviceErrors.has(problem.code) ? "Prepare again" : "Prepare my marketing", "entry-cta-label"), arrow);
     submit.type = "submit";
     submit.dataset.action = "prepare-morning";
-    const reassurance = element("p", "Public website only. No signup. Nothing gets published.", "mono entry-note");
+    const reassurance = element("p", useCopy
+      ? "Paste only public copy you have permission to use. Leave out personal details. The copy is sent to the AI provider."
+      : "Public website only. No signup. Nothing gets published.", "mono entry-note");
     reassurance.id = "website-boundary";
     form.append(label, input, submit, reassurance);
-    if (error) {
-      const status = element("p", error, "morning-error");
-      status.setAttribute("role", "alert");
-      form.append(status);
+    const status = element("p", undefined, "morning-error");
+    status.hidden = true;
+    status.setAttribute("role", problem ? "alert" : "status");
+    form.append(status);
+    function showProblem(message, blocked = false) {
+      status.textContent = message;
+      status.hidden = !message;
+      submit.disabled = blocked;
+      input.setAttribute("aria-describedby", message ? "website-boundary morning-status" : "website-boundary");
+    }
+    status.id = "morning-status";
+    if (problem) showProblem(problem.message, serviceErrors.has(problem.code));
+    if (providerState === "unavailable" && !problem) {
+      showProblem("Personalized generation is not configured for this deployment. Open an example brief below.", true);
+    }
+    void checkProvider.then(state => {
+      if (state === "unavailable" && !problem) {
+        providerState = state;
+        showProblem("Personalized generation is not configured for this deployment. Open an example brief below.", true);
+      }
+    });
+    if (useCopy || (problem && websiteErrors.has(problem.code))) {
+      const alternate = button(useCopy ? "Use a public website URL" : "Paste public product copy", "switch-source", () => landing(false, null, !useCopy), "text-button");
+      if (!useCopy) form.append(element("p", "Try the URL of a public product page, or use the copy fallback.", "mono entry-note"));
+      form.append(alternate);
     }
     form.addEventListener("submit", event => {
       event.preventDefault();
-      website = input.value.trim();
-      if (website) void prepare();
+      if (submit.disabled) return;
+      if (useCopy) {
+        pasted = input.value.trim();
+        if (pasted.length >= 80) void prepare({ mode: "pasted", copy: pasted });
+      } else {
+        website = input.value.trim();
+        if (website) void prepare({ url: website });
+      }
     });
     const view = buildEditorialLanding({ element, group, heading, button, form, comparison: () => createSampleStudio(element, group), sample });
     mount(view, focus);
     enhanceEditorial(view);
-    if (error) input.focus({ preventScroll: true });
+    if (problem || useCopy) {
+      if (submit.disabled) {
+        status.tabIndex = -1;
+        status.focus();
+      } else input.focus();
+    }
+
   }
 
-  async function prepare() {
+  async function prepare(payload) {
     pending?.abort();
     const controller = new AbortController();
     pending = controller;
-    const timer = setTimeout(() => controller.abort(), 27_000);
+    const timer = setTimeout(() => controller.abort(), 29_000);
     const page = element("section", undefined, "inner morning-loading");
     const status = element("p", "Requesting your brief", "mono processing-status");
     status.setAttribute("role", "status");
     const steps = element("ol", undefined, "processing-stages");
-    const rows = morningStages.map(([, label], index) => {
+    const stages = payload.mode === "pasted" ? morningStages.slice(1) : morningStages;
+    const rows = stages.map(([, label], index) => {
       const row = element("li");
       row.append(element("span", `0${index + 1}`, "mono"), element("span", label));
       steps.append(row);
       return row;
     });
+    const scan = group("analysis-scan", element("span"), element("span"));
+    scan.setAttribute("aria-hidden", "true");
     let activeStage = -1;
     function updateStage(name) {
-      const index = morningStages.findIndex(([stage]) => name === stage);
+      const index = stages.findIndex(([stage]) => name === stage);
       if (index <= activeStage) return;
       activeStage = index;
-      status.textContent = morningStages[index][1];
+      scan.style.setProperty("--stage-angle", (morningStages.findIndex(([stage]) => name === stage) * 80 + 36) + "deg");
+      status.textContent = stages[index][1];
       rows.forEach((row, position) => {
         row.dataset.state = position < index ? "complete" : position === index ? "active" : "pending";
         if (position === index) row.setAttribute("aria-current", "step");
         else row.removeAttribute("aria-current");
       });
     }
-    page.append(element("p", "Your First Morning / In progress", "kicker"), heading("Preparing tomorrow."), status, steps,
-      group("entry-actions", button("Cancel", "cancel-morning", () => landing(true)),
+    page.append(element("p", "Your First Morning / In progress", "kicker"), heading("Preparing tomorrow."), group("analysis-panel", scan, group("analysis-notes", status, steps)),
+      group("entry-actions", button("Cancel", "cancel-morning", () => landing(true, null, payload.mode === "pasted")),
         button("Explore an example brief", "sample", () => { pending = null; controller.abort(); sample(); }, "text-button")));
     mount(page);
     record("website_analysis_started");
     try {
       const response = await fetch("/api/morning", {
         method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
-        body: JSON.stringify({ url: website }), signal: controller.signal,
+        body: JSON.stringify(payload), signal: controller.signal,
       });
       const body = await readMorningResponse(response, updateStage);
       if (pending !== controller) return;
@@ -94,17 +141,78 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
       completed = false;
       record("website_analysis_completed");
       record("brief_started");
-      proposal();
+      discovery();
     } catch (error) {
       if (pending !== controller) return;
       record("website_analysis_failed");
-      landing(true, controller.signal.aborted ? "Preparing your brief timed out. Retry or explore an example."
-        : error.message && error.name !== "SyntaxError" && error.name !== "TypeError"
-          ? error.message : "The personalized service is unavailable. Retry or explore an example.");
+      landing(true, {
+        code: error.code,
+        message: controller.signal.aborted ? "Preparing your brief timed out. Retry or explore an example."
+          : error.message && error.name !== "SyntaxError" && error.name !== "TypeError"
+            ? error.message : "The service connection failed. Try again or explore an example.",
+      }, payload.mode === "pasted");
+
     } finally {
       clearTimeout(timer);
       if (pending === controller) pending = null;
     }
+  }
+
+  function discovery() {
+    const { brief } = run;
+    const fromCopy = brief.sourceMode === "pasted";
+    const evidence = brief.discovery ?? [];
+    const page = element("section", undefined, "inner discovery");
+    const cover = group("discovery-cover", element("p", "Brand discovery", "kicker"), heading(brief.brand),
+      element("p", fromCopy
+        ? "Based on founder-supplied copy. Website verification was skipped."
+        : "Based on information visible on the public page."));
+    const review = button("Review my marketing directions ↗", "open-studio", proposal, "primary");
+    cover.append(review);
+    const board = group("discovery-board");
+    const confirmed = evidence.filter(item => /^Public product (name|category)$/.test(item.label));
+    const positioning = evidence.find(item => /^(Public product description|Page description)$/.test(item.label));
+    const messaging = evidence.find(item => /^(Visible heading|Visible copy|Founder-supplied public copy)$/.test(item.label));
+    const tiles = [
+      ...confirmed.map(item => [item.label.replace("Public ", ""), item]),
+      ["Positioning from the public copy", positioning],
+      ["Existing messaging", messaging],
+    ];
+    if (!confirmed.some(item => item.label === "Public product category")) {
+      board.append(group("discovery-tile discovery-category", element("h2", "Product category"),
+        element("p", fromCopy ? "No structured category supplied." : "No explicit category in the retrieved copy.")));
+    }
+    for (const [label, item] of tiles) {
+      if (!item) continue;
+      board.append(group("discovery-tile", element("h2", label), element("blockquote", item.text),
+        sourceLink(item)));
+    }
+    const opportunities = group("discovery-tile discovery-opportunities", element("h2", "Directions to explore"),
+      element("p", "Draft opportunities based on the evidence below."));
+    for (const item of brief.proposals) {
+      const observed = item.evidence[0];
+      opportunities.append(group("discovery-direction", element("h3", item.title),
+        element("p", item.reasoning), element("blockquote", observed.text), sourceLink(observed),
+        element("p", item.limitations, "discovery-limits")));
+    }
+    const supporting = element("details", undefined, "reference discovery-sources");
+    supporting.append(element("summary", "Read collected evidence"));
+    for (const item of evidence) supporting.append(group("morning-source", element("span", item.label, "mono"),
+      element("blockquote", item.text), sourceLink(item)));
+    page.append(cover, board, opportunities, supporting,
+      element("p", fromCopy ? "Public copy supplied by the founder. Its provenance hasn’t been independently confirmed."
+        : "The brief uses limited public copy. Advertising history, customer behavior and performance are outside its scope.", "muted discovery-limits"),
+      button("Review my marketing directions ↗", "open-studio-bottom", proposal));
+    mount(page);
+  }
+
+  function sourceLink(item) {
+    if (!item.sourceUrl) return element("span", "Founder-supplied copy", "mono muted");
+    const citation = element("a", "Public source ↗", "source-link");
+    citation.href = item.sourceUrl;
+    citation.target = "_blank";
+    citation.rel = "noopener noreferrer";
+    return citation;
   }
 
   function work(item) {
@@ -129,14 +237,11 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
 
   function sources(item) {
     const details = element("details", undefined, "reference morning-evidence");
-    details.append(element("summary", "Supporting website evidence"));
+    details.append(element("summary", "Supporting evidence"));
     for (const evidence of item.evidence) {
-      const citation = element("a", "Public source", "source-link");
-      citation.href = evidence.sourceUrl;
-      citation.target = "_blank";
-      citation.rel = "noopener noreferrer";
       details.append(group("morning-source", element("span", evidence.label, "mono"),
-        element("blockquote", evidence.text), citation));
+        element("blockquote", evidence.text), sourceLink(evidence)));
+
     }
     return details;
   }
@@ -164,6 +269,7 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
       choices.append(control);
     }
     const navigation = group("entry-actions");
+    if (index === 0) navigation.append(button("Back to discovery", "morning-discovery", discovery, "text-button"));
     if (index > 0) navigation.append(button("Previous proposal", "morning-previous", () => { run = moveMorning(run, index - 1); proposal(); }, "text-button"));
     if (!run.votes.includes(null)) navigation.append(button("Back to my brief", "morning-back", result, "text-button"));
     const deliverable = element("details", undefined, "prepared-work");
@@ -180,7 +286,7 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
     }
     const card = group("morning-proposal", createCreativeStudio(element, group, item, run.brief.brand), details);
     page.append(group("review-top", group("brief-brand", element("span", run.brief.brand),
-      element("span", "Personalized prototype · Public website only")), badge), card);
+      element("span", run.brief.sourceMode === "pasted" ? "Personalized prototype · Pasted public copy" : "Personalized prototype · Public website only")), badge), card);
     mount(page);
   }
 
@@ -250,7 +356,7 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
         proposal();
       })
     ));
-    revise.append(links, button("Start a new session", "new-morning", () => { website = ""; landing(true); }, "text-button"));
+    revise.append(links, button("Start a new session", "new-morning", () => { website = ""; pasted = ""; landing(true); }, "text-button"));
 
     const { url, fallback } = destination();
     const link = element("a", "Meet Jammie ↗", "button primary");

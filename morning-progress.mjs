@@ -1,14 +1,18 @@
 export const morningStages = [
   ["reading", "Reading your website"],
-  ["positioning", "Understanding your positioning"],
+  ["positioning", "Extracting product and positioning evidence"],
   ["preparing", "Preparing marketing directions"],
-  ["organizing", "Organizing your brief"],
+  ["organizing", "Validating deliverables"],
 ];
+
+function morningError(item) {
+  return Object.assign(new Error(typeof item?.message === "string" ? item.message : ""), { code: item?.code });
+}
 
 export async function readMorningResponse(response, onStage) {
   if (!response.headers.get("content-type")?.startsWith("application/x-ndjson")) {
     const body = await response.json();
-    if (!response.ok) throw new Error(typeof body.message === "string" ? body.message : "");
+    if (!response.ok) throw morningError(body);
     return body;
   }
 
@@ -35,7 +39,7 @@ export async function readMorningResponse(response, onStage) {
   }
 
   for await (const item of records()) {
-    if (item.error) throw new Error(item.error.message);
+    if (item.error) throw morningError(item.error);
     if (item.brief) return item.brief;
     if (item.stage) onStage(item.stage);
   }
