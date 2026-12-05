@@ -74,7 +74,7 @@ test("extraction omits scripts and contacts and distinguishes insufficient publi
 });
 
 test("provider gets untrusted evidence in data role and can only return validated references", async () => {
-  const brief = await generateBrief(evidence(), { key:"secret-test-key", fetchImpl:async (url, input) => {
+  const brief = await generateBrief(evidence(), { provider: "openai", key:"secret-test-key", fetchImpl:async (url, input) => {
     const body = JSON.parse(input.body);
     assert.equal(body.response_format.json_schema.strict,true);
     assert.equal(body.messages[0].role,"system");
@@ -93,8 +93,8 @@ test("provider gets untrusted evidence in data role and can only return validate
   const incomplete = generated();
   incomplete.campaign.deliverable.variations.pop();
   assert.throws(() => validateBrief(incomplete,evidence()), {code:"invalid_ai_output"});
-  await assert.rejects(generateBrief(evidence(),{key:"test", fetchImpl:async()=>new Response("",{status:429})}), {code:"provider_rate_limit"});
-  await assert.rejects(waitForTimeout(() => generateBrief(evidence(),{key:"test", timeoutMs:10, fetchImpl:async (_, {signal}) =>
+  await assert.rejects(generateBrief(evidence(),{provider:"openai",key:"test", fetchImpl:async()=>new Response("",{status:429})}), {code:"provider_rate_limit"});
+  await assert.rejects(waitForTimeout(() => generateBrief(evidence(),{provider:"openai",key:"test", timeoutMs:10, fetchImpl:async (_, {signal}) =>
     new Promise((_, reject) => signal.addEventListener("abort",()=>reject(signal.reason)))})), {code:"provider_timeout"});
 });
 
@@ -184,14 +184,14 @@ test("provider failures use safe, distinct codes without exposing upstream detai
     [503, "upstream_error", "provider_network"],
   ]) {
     await assert.rejects(generateBrief(evidence(), {
-      key: "test", fetchImpl: async () => Response.json({ error: { code: details, message: "internal-only" } }, { status }),
+      provider: "openai", key: "test", fetchImpl: async () => Response.json({ error: { code: details, message: "internal-only" } }, { status }),
     }), error => error.code === code && !error.message.includes("internal-only"));
   }
   await assert.rejects(generateBrief(evidence(), {
-    key: "test", fetchImpl: async () => Response.json({ choices: [{ finish_reason: "stop", message: { content: "{" } }] }),
+    provider: "openai", key: "test", fetchImpl: async () => Response.json({ choices: [{ finish_reason: "stop", message: { content: "{" } }] }),
   }), { code: "invalid_ai_output" });
   await assert.rejects(generateBrief(evidence(), {
-    key: "test", fetchImpl: async () => { throw new TypeError("private network detail"); },
+    provider: "openai", key: "test", fetchImpl: async () => { throw new TypeError("private network detail"); },
   }), { code: "provider_network" });
 });
 

@@ -11,17 +11,16 @@ node --test
 node scripts/serve.cjs
 ```
 
-Open http://127.0.0.1:8000. For local generation, copy [.env.example](.env.example) to `.env`, set an authorized `OPENAI_API_KEY`, and run `node --env-file=.env scripts/serve.cjs`.
+Open http://127.0.0.1:8000. For local generation, copy [.env.example](.env.example) to `.env`, set an authorized `GEMINI_API_KEY`, and run `node --env-file=.env scripts/serve.cjs`.
 
 ### Enable live generation on Vercel
 
-1. In the OpenAI project authorized for Jammie Toast, confirm API billing and create a project-scoped secret with access to Chat Completions.
-2. Open the Jammie Toast Vercel project. In **Settings → Environment Variables**, add the secret as `OPENAI_API_KEY` for **Production**. Select **Preview** too if reviewers should be able to generate live briefs. Keep the variable server-side.
-3. Leave `OPENAI_MODEL` unset to use `gpt-4o-mini`, or select an available Chat Completions model that supports strict JSON Schema output.
-4. Redeploy the relevant commit so the new deployment receives the variable. `GET /api/morning` should return `{"status":"configured"}`. This checks configuration presence only. It does not validate the key, model permissions, or credits.
-5. Test the new deployment end to end with three public business pages that permit automated access. Verify each discovery board cites the correct page and the three drafts are specific to the site. Review the drafts and export the approved work.
+1. In the Jammie Toast Vercel project, confirm that `GEMINI_API_KEY` is set as a server-side variable for **Production**. Add it to **Preview** as well if preview deployments should generate briefs.
+2. Use `AI_PROVIDER=gemini` or leave it unset. `GEMINI_MODEL` is optional and defaults to `gemini-3.5-flash-lite`, which Google lists for free-tier text generation and structured output. An explicitly selected provider uses only its own credentials. Legacy OpenAI generation is available with `AI_PROVIDER=openai`, `OPENAI_API_KEY`, and optional `OPENAI_MODEL`.
+3. Deploy the Gemini hotfix commit to the intended environment. `GET /api/morning` returns `{"status":"configured"}` when the selected provider has a key. This checks presence only. It does not validate the key, model permissions, or quota.
+4. For a live smoke test, submit a permitted business URL and confirm the API returns all three validated proposals. Check that discovery cites the expected source and that the approved work exports.
 
-The studio uses a separate prototype OpenAI adapter. Generation is unavailable without credentials even for pasted copy. The API distinguishes invalid credentials, exhausted API quota, model configuration, rate limits, network failures, timeouts, invalid output and blocked or unreadable sites.
+The prototype calls the [Gemini Interactions API](https://aistudio.google.com/docs/structured-output) without tools or stored conversation state. Public website evidence and pasted copy are sent to the configured AI provider. Keep private information out of the input. The API distinguishes invalid credentials, exhausted quota, model configuration, rate limits, network failures, timeouts, invalid output, and blocked or unreadable sites.
 
 The CTA uses the confirmed HTTPS address configured in [decision-config.mjs](decision-config.mjs), with a labeled Jammie.ai homepage fallback.
 
