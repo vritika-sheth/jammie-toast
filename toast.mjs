@@ -1,0 +1,15 @@
+// Jammie Toast’s original character, assessment questions and score weighting.
+export const freshnessQuestions = [
+["how often does your brand ship new creative?",[["every day",100],["weekly",70],["monthly",35],["rarely",10]],"fresh"],
+["how long does a tired ad stay up at your brand?",[["swapped in a day",10],["about a week",40],["a month",75],["until it dies",100]],"burnt"],
+["does your brand remix its winning ads into new formats?",[["always",100],["often",70],["sometimes",40],["never",10]],"remix"]];
+export const toastScore=r=>Math.round(.4*r.fresh+.3*r.remix+.3*(100-r.burnt));
+export const toastLabel=s=>s>=80?"fresh out the toaster":s>=60?"golden":s>=40?"slightly overdone":"burnt";
+const col=s=>s>=80?"#e9b75e":s>=60?"#c98a35":s>=40?"#8a4f1c":"#2b160c";
+export function toast(s){
+ const ink="#1a1213",c=s>=80?["#f7dca4","#e9b75e"]:s>=60?["#ecb25a","#c98a35"]:s>=40?["#b9742e","#8a4f1c"]:["#5a3724","#2b160c"];
+ const P="M40 70 Q40 30 80 28 Q100 8 120 28 Q160 30 160 70 Q172 82 162 102 V170 Q162 188 144 188 H56 Q38 188 38 170 V102 Q28 82 40 70Z";
+ const eye=x=>s>=80?`<circle cx="${x}" cy="108" r="11" fill="#fff" stroke="${ink}" stroke-width="4"/><path transform="translate(${x} 108)" fill="${ink}" d="M0 -8 L2.5 -2.5 L8 0 L2.5 2.5 L0 8 L-2.5 2.5 L-8 0 L-2.5 -2.5Z"/>`:s>=40?`<circle cx="${x}" cy="108" r="11" fill="#fff" stroke="${ink}" stroke-width="4"/><circle cx="${x}" cy="109" r="4.5" fill="${ink}"/>`:`<circle cx="${x}" cy="108" r="11" fill="#fff" stroke="${ink}" stroke-width="4"/><path d="M${x-6} 102 L${x+6} 114 M${x+6} 102 L${x-6} 114" stroke="${ink}" stroke-width="3.5" stroke-linecap="round"/>`;
+ const mouth=s>=60?`<path d="M72 138 Q100 166 128 138Z" fill="#fff" stroke="${ink}" stroke-width="4.5" stroke-linejoin="round"/><path d="M86 145 V155 M100 148 V160 M114 145 V155" stroke="${ink}" stroke-width="2.2"/>`:s>=40?`<path d="M78 150 Q89 142 100 150 Q111 158 122 150" fill="none" stroke="${ink}" stroke-width="5" stroke-linecap="round"/>`:`<path d="M78 156 Q100 136 122 156" fill="none" stroke="${ink}" stroke-width="5" stroke-linecap="round"/>`;
+ const extra=s>=80?`<path d="M176 24 L181 40 L197 45 L181 50 L176 66 L171 50 L155 45 L171 40Z" fill="#ffd23f" stroke="${ink}" stroke-width="3" stroke-linejoin="round"/><rect x="104" y="40" width="26" height="18" rx="4" fill="#ffe27a" stroke="${ink}" stroke-width="3.5" transform="rotate(8 117 49)"/>`:s>=40?"":`<path d="M70 20 q-12 -12 0 -22 q12 -10 0 -20 M100 14 q-12 -12 0 -22 q12 -10 0 -20 M130 20 q-12 -12 0 -22 q12 -10 0 -20" transform="translate(0 28)" fill="none" stroke="#fdf3e1" stroke-width="5" stroke-linecap="round" opacity=".85"/>`;
+ return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 205 205" width="410" height="410"><path d="${P}" fill="#fff" stroke="#fff" stroke-width="22" stroke-linejoin="round"/><path d="${P}" fill="${c[1]}" stroke="${ink}" stroke-width="5" stroke-linejoin="round"/><g transform="translate(14 16) scale(.86)"><path d="${P}" fill="${c[0]}" stroke="none"/></g>${eye(78)}${eye(122)}${mouth}${extra}</svg>`;}
