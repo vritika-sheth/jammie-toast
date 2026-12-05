@@ -1,3 +1,5 @@
+import { previewPlan } from "../creative-studio.mjs";
+import { readMorningResponse } from "../morning-progress.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -115,7 +117,7 @@ test("HTTP API handles configuration, validation, provider errors and successful
   const disabled = createHandler({key:""});
   const limited = createHandler({key:"test",rateLimit:()=>false});
   const working = createHandler({key:"test-secret",rateLimit:()=>true,
-    readWebsite:async url=>({url,html}), generate:async data=>validateBrief(generated(),data)});
+    readWebsite:async url=>({url,html}), generate:async (data, {onValidate})=>{onValidate(); return validateBrief(generated(),data);}});
   const failing = createHandler({key:"test",rateLimit:()=>true,readWebsite:async()=>{throw new Error("private detail");}});
   const server = createServer((req,res)=>(req.url==="/disabled"?disabled:req.url==="/limited"?limited:req.url==="/fail"?failing:working)(req,res));
   await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
@@ -134,5 +136,29 @@ test("HTTP API handles configuration, validation, provider errors and successful
     const text = await success.text();
     assert.doesNotMatch(text,/test-secret/);
     assert.match(text,/Field Kit/);
+    const stream = path => fetch(origin+path,{method:"POST",headers:{
+      "content-type":"application/json",accept:"application/x-ndjson"},body:JSON.stringify({url:publicUrl})});
+    const seen = [];
+    const brief = await readMorningResponse(await stream("/"), stage => seen.push(stage));
+    assert.deepEqual(seen, ["reading", "positioning", "preparing", "organizing"]);
+    assert.equal(brief.brand,"Field Kit");
+    const failedStages = [];
+    await assert.rejects(readMorningResponse(await stream("/fail"), stage => failedStages.push(stage)),/could not be prepared/);
+    assert.deepEqual(failedStages,["reading"]);
+    await assert.rejects(readMorningResponse(await stream("/disabled"), () => assert.fail("Unexpected stage")),/not configured/);
+
   } finally { await new Promise(resolve=>server.close(resolve)); }
+});
+
+test("creative previews use observed website wording and actual draft treatments", () => {
+  const [ad, website, campaign] = validateBrief(generated(), extractEvidence({ url: publicUrl, html })).proposals;
+  const sitePlan = previewPlan(website);
+  assert.equal(sitePlan.current.headline, "One pack for weekdays.");
+  assert.equal(sitePlan.options[0].headline, website.deliverable.headline);
+  const adPlan = previewPlan(ad);
+  assert.equal(adPlan.current.headline, ad.deliverable.headline);
+  assert.equal(adPlan.options.find(option => option.value === "vertical").copy, ad.deliverable.storyboard[0]);
+  const series = previewPlan(campaign);
+  assert.deepEqual(series.options.map(option => option.headline), campaign.deliverable.variations.map(item => item.hook));
+  assert.notEqual(series.alternate("variation-1").headline, series.options[0].headline);
 });

@@ -67,8 +67,6 @@ function exampleTile() {
 
 function sampleLanding(focus = true) {
   review = null;
-  document.querySelector(".room-name").textContent = "Decision Room · Sample";
-  document.querySelector(".demo-label").lastChild.textContent = " Fictional briefs";
   const view = element("section", undefined, "landing");
   const eyebrow = element("p", "Sample mode · Fictional brand briefs", "kicker");
   const intro = group("landing-copy",
@@ -170,7 +168,7 @@ function renderDecision() {
     element("p", "Nothing is executed or published.", "mono review-disclaimer")
   );
   const preview = group("proposal-preview", creativePreview(brief, decision));
-  page.append(bar, group("proposal-grid", copy, preview));
+  page.append(bar, group("proposal-grid", preview, copy));
   if (review.mode === "peer") {
     page.append(button("Leave peer review", "cancel-peer", () => peerSetup(brief), "text-button leave-review"));
   }
@@ -292,14 +290,12 @@ function observeCta(link, brief, mode) {
 }
 
 const morning = createMorningRoom({
-  element, group, button, heading, mount, sample: sampleLanding, preview: exampleTile,
+  element, group, button, heading, mount, sample: sampleLanding,
   track, destination: getJammieDestination,
 });
 
 function landing(focus = false) {
   review = null;
-  document.querySelector(".room-name").textContent = "Your First Morning";
-  document.querySelector(".demo-label").lastChild.textContent = " Hackathon prototype";
   morning.landing(focus);
 }
 
@@ -309,4 +305,38 @@ document.querySelector(".wordmark").addEventListener("click", event => {
   landing(true);
 });
 
+const nav = document.querySelector("#main-nav");
+const toggle = document.querySelector(".menu-toggle");
+toggle.hidden = false;
+function closeMenu() {
+  toggle.setAttribute("aria-expanded", "false");
+}
+toggle.addEventListener("click", () => {
+  toggle.setAttribute("aria-expanded", String(toggle.getAttribute("aria-expanded") !== "true"));
+});
+document.querySelector(".top").addEventListener("keydown", event => {
+  if (event.key === "Escape" && toggle.getAttribute("aria-expanded") === "true") {
+    closeMenu();
+    toggle.focus();
+  }
+});
+const jammieNav = nav.querySelector(".nav-jammie");
+jammieNav.href = getJammieDestination().url;
+jammieNav.addEventListener("click", () => track("jammie_cta_clicked"));
+nav.addEventListener("click", event => {
+  const link = event.target.closest('a[href^="#"]');
+  if (!link) return;
+  closeMenu();
+  const id = link.hash.slice(1);
+  if (!document.getElementById(id)) landing();
+  const target = document.getElementById(id);
+  if (target) {
+    event.preventDefault();
+    const focus = target.querySelector("input, h2");
+    focus?.focus({ preventScroll: true });
+    target.scrollIntoView({ behavior: "instant" });
+  }
+});
 landing();
+const initialSection = ["experience", "how-it-works", "example"].find(id => location.hash === "#" + id);
+if (initialSection) document.getElementById(initialSection)?.scrollIntoView();

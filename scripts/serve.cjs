@@ -3,7 +3,7 @@ const { createReadStream } = require("node:fs");
 const { basename, extname, resolve } = require("node:path");
 const morning = require("../api/morning.js");
 
-const publicTypes = { ".html": "text/html", ".css": "text/css", ".mjs": "text/javascript", ".svg": "image/svg+xml" };
+const publicTypes = { ".html": "text/html", ".css": "text/css", ".mjs": "text/javascript", ".svg": "image/svg+xml", ".jpg": "image/jpeg" };
 const root = resolve(__dirname, "..");
 const server = createServer((req, res) => {
   const path = new URL(req.url, "http://localhost").pathname;
@@ -15,7 +15,7 @@ const server = createServer((req, res) => {
     return;
   }
   const stream = createReadStream(resolve(root, file));
-  stream.once("open", () => { res.setHeader("Content-Type", type + "; charset=utf-8"); stream.pipe(res); });
+  stream.once("open", () => { res.setHeader("Content-Type", type.startsWith("image/") ? type : type + "; charset=utf-8"); stream.pipe(res); });
   stream.once("error", () => res.writeHead(404).end());
 });
 server.listen(Number(process.env.PORT ?? 8000), "127.0.0.1", () => {
