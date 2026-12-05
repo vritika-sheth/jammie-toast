@@ -1,4 +1,0 @@
-interface:
-  display_name: "Jammie Decision Room"
-  short_description: "Maintain prepared creative review experiences"
-  default_prompt: "Use $jammie-decision-room to improve the prepared brief and human approval workflow."
