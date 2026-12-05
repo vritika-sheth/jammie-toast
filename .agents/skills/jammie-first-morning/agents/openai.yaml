@@ -1,0 +1,4 @@
+interface:
+  display_name: "Jammie Your First Morning"
+  short_description: "Maintain grounded founder marketing briefs"
+  default_prompt: "Use $jammie-first-morning to improve grounded marketing deliverables and the founder approval workflow."

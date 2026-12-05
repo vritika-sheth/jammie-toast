@@ -1,34 +1,32 @@
-# Jammie — The Decision Room
+# Jammie — Your First Morning
 
-Jammie prepares the marketing work. The reviewer makes the call. Each fictional brand brief includes three proposals, context, rationale and original creative mockups. Yes and no both lead forward. The review summary shows the decisions made and introduces Jammie only after the workflow is complete.
+Your business. Your decisions. Our preparation. Enter a public website, review three prepared marketing drafts, and copy or download only what you approve. This is a hackathon prototype that preserves Vritika Sheth’s Jammie Toast visual identity and Pranay Sah’s Decision Room. Fictional sample briefs, same-device review and editorial perspectives remain available independently of the API.
 
-This evolves Vritika Sheth’s **Jammie Toast** and Pranay Sah’s **Spare Chair / Breakfast Table** contribution in the same repository. The original palette and font choices stay. The earlier invitations, toast, chair, private freshness score, and public rankings remain recoverable from Git history.
+## Run and configure
 
-## Run and test
-
-The site uses static HTML, CSS and JavaScript modules. There are no application dependencies, build steps or backend credentials.
+Use Node.js 22 or later. The vanilla frontend has no build step or packages to install. The existing Vercel deployment serves it with a Node function at `POST /api/morning`.
 
 ```sh
-python3 -m http.server 8000
 node --test
+node scripts/serve.cjs
 ```
 
-Open http://localhost:8000. Enter the room for a solo review, choose another brief from the library, or open the daily brief. The daily brief rotates through the versioned library by UTC date. It is curated, and does not imply fresh research or a live campaign.
+Open http://127.0.0.1:8000. For local personalized analysis, copy [.env.example](.env.example) to `.env`, set an authorized `OPENAI_API_KEY`, and run `node --env-file=.env scripts/serve.cjs`. In Vercel, configure the same key as a **server-side** environment variable for each environment that should enable analysis, then redeploy. `OPENAI_MODEL` defaults to `gpt-4o-mini` and can be set to a Chat Completions model that supports strict JSON Schema output. Missing credentials produce an explicit unavailable state before requesting the site. This adapter uses OpenAI, separate from Jammie’s production engine.
 
-Set `officialWaitlist` in [decision-config.mjs](decision-config.mjs) to the confirmed HTTPS destination. With a blank or invalid URL, the CTA opens https://jammie.ai/ and labels that fallback.
+The CTA uses the confirmed HTTPS address configured in [decision-config.mjs](decision-config.mjs), with a labeled Jammie.ai homepage fallback.
 
-## Comparisons and privacy
+## Network and provider boundaries
 
-- **Same-device comparison.** Two real people take turns on one device, reviewing the identical brief version and order. The UI reveals both sets only after the second review. State lives in page memory. It is a local handoff, with no authenticated rooms or server-enforced secrecy. Leave the review or reload to discard it.
-- **Editorial reference.** Solo reviewers can expand the curated editorial perspective after their three calls. These are illustrative recommendations written for the demo, separate from actual Jammie output.
-- **Online matching and community stats.** The repo has no verified private review backend. These features are unavailable. The historical [Supabase schema](supabase.sql) allows public reads and anonymous inserts to the old toast table. The Decision Room sends no requests to it, and no policies or data were changed. A future remote implementation needs isolated, authenticated rooms, authorized submissions, server-side reveal rules, expiry and abuse protections.
+The fetcher analyzes one HTML document plus robots checks. It uses no cookies, authentication, JavaScript or outbound link crawling. URL queries and fragments are discarded, raw IP URLs and non-default ports are rejected, DNS answers must be public, and each HTTPS/HTTP connection uses a validated pinned address. Redirect destinations are revalidated. Robots failures are conservative. HTML larger than 600 KB, unrecognized media, excessive redirects, blocked sites and unreadable content fail explicitly. Some sites, including JavaScript-only storefronts and sites with restrictive or unusual robots rules, will need a different public page or sample mode.
 
-## Measurement
+The provider receives a bounded set of extracted public snippets, separate from its instructions. Strict structured validation enforces references to real extracted evidence and rejects incomplete drafts. This reduces prompt-injection risk. It does not verify every product claim or guarantee the factual accuracy of generated drafts. Review copy before using it. Provider credentials are never sent to the browser. The site and provider stages each have bounded deadlines.
 
-The app emits allowlisted `decision-room:event` DOM events and keeps page-local counters for entry, brief starts and completions, elapsed solo time, same-device comparison, editorial comparison, daily brief starts, and Jammie CTA views and clicks. Events include curated IDs, review mode and measured duration where relevant. Individual votes, identity, IP addresses and private business data are excluded.
+Rate limits are per running server instance, with in-memory request buckets and a concurrency limit. A public paid deployment should also use a centralized Vercel Firewall rate rule or equivalent quota controls. No Supabase migration or writes are required.
 
-[decision-analytics.mjs](decision-analytics.mjs) exposes the in-memory counters and rates for inspection. The CTA view uses viewport intersection and the elapsed time uses the browser’s monotonic clock. Refreshing clears metrics. There is no analytics collector, cross-visitor funnel, returning-visitor attribution, matching or community event stream. A CTA click measures intent. Verified waitlist conversion requires authoritative events from Jammie’s official destination.
+## Analytics
 
-## Codex skill
+The existing `decision-room:event` DOM events distinguish personalized and sample flows. Website analysis, decisions, completion, copy, download and Jammie clicks are measured locally in the page. The app has no analytics collector and emits no website URLs, source text, drafts or identities as analytics. Approved drafts and decisions are held in the current page. A CTA click is not a registration.
 
-Use `$jammie-decision-room` from this checkout when extending or reviewing the workflow. The [project skill](.agents/skills/jammie-decision-room/SKILL.md) documents product, brand and privacy invariants. Test entry, decisions, comparisons, summary and the CTA before review.
+## Codex project skill
+
+Invoke `$jammie-first-morning` from this checkout. The [skill](.agents/skills/jammie-first-morning/SKILL.md) covers the founder workflow, secure fetch boundaries, drafting, approval and verification.

@@ -11,6 +11,8 @@ const events = new Set([
   "decision_room_entered", "brief_started", "decision_submitted", "brief_completed",
   "peer_review_started", "peer_comparison_completed", "reference_comparison_viewed",
   "daily_brief_started", "jammie_cta_viewed", "jammie_cta_clicked",
+  "website_analysis_started", "website_analysis_completed", "website_analysis_failed",
+  "recommendation_approved", "recommendation_declined", "brief_copied", "brief_downloaded",
 ]);
 const ratio = (total, opportunities) => opportunities ? total / opportunities : null;
 
@@ -18,7 +20,7 @@ export function track(event, { brief, proposal, mode, durationMs } = {}) {
   if (!events.has(event)) return;
   if (countKeys[event]) log[countKeys[event]]++;
   if (event === "brief_completed" && mode === "solo") log.soloDurationMs += durationMs ?? 0;
-  const detail = { event, brief, proposal, mode, durationMs };
+  const detail = { event, experience: mode === "personalized" ? "personalized" : "sample", brief, proposal, mode, durationMs };
   window.dispatchEvent(new CustomEvent("decision-room:event", { detail }));
 }
 

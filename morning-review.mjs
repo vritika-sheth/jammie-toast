@@ -1,0 +1,63 @@
+const fieldLabels = {
+  angle: "Angle", hook: "Opening hook", copy: "Draft ad copy", visual: "Visual direction",
+  storyboard: "Storyboard", cta: "Call to action", headline: "Proposed headline",
+  supportingCopy: "Supporting copy", placement: "Suggested placement",
+  concept: "Campaign concept", message: "Core message", variations: "Creative variations",
+};
+
+const fieldOrder = {
+  advertising: ["angle", "hook", "copy", "visual", "storyboard", "cta"],
+  website: ["headline", "supportingCopy", "placement", "cta"],
+  campaign: ["concept", "message", "variations"],
+};
+
+export function workFields(proposal) {
+  return fieldOrder[proposal.id].map(key => [fieldLabels[key], proposal.deliverable[key]]);
+}
+
+export function startMorning(brief) {
+  return { brief, votes: brief.proposals.map(() => null), position: 0 };
+}
+
+export function moveMorning(review, position) {
+  return Number.isInteger(position) && position >= 0 && position < review.votes.length
+    ? { ...review, position } : review;
+}
+
+export function voteMorning(review, id, choice) {
+  if (review.brief.proposals[review.position].id !== id || !["yes", "no"].includes(choice)) return review;
+  const votes = review.votes.map((vote, index) => index === review.position ? choice : vote);
+  const next = votes.indexOf(null);
+  return { ...review, votes, position: next === -1 ? review.position : next };
+}
+
+export function approvedProposals(review) {
+  return review.brief.proposals.filter((_, index) => review.votes[index] === "yes");
+}
+
+const markdownText = value => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
+export function morningMarkdown(review) {
+  const approved = approvedProposals(review);
+  if (review.votes.includes(null) || !approved.length) return "";
+  const lines = [
+    "# Your First Morning", "", markdownText(review.brief.brand),
+    "", "Website: " + review.brief.sourceUrl,
+    "", "Approved drafts from a one-time prototype brief. Nothing was published.", "",
+  ];
+  for (const proposal of approved) {
+    lines.push(`## ${markdownText(proposal.category)}: ${markdownText(proposal.title)}`, "",
+      markdownText(proposal.action), "", "**Reasoning:** " + markdownText(proposal.reasoning), "");
+    for (const [label, value] of workFields(proposal)) {
+      lines.push(`### ${label}`, "");
+      if (!Array.isArray(value)) lines.push(markdownText(value));
+      else value.forEach((item, index) => lines.push(typeof item === "string"
+        ? `${index + 1}. ${markdownText(item)}`
+        : `${index + 1}. ${markdownText(item.format)} — ${markdownText(item.hook)}\n   ${markdownText(item.draft)}\n   CTA: ${markdownText(item.cta)}`));
+      lines.push("");
+    }
+    lines.push("**Observed evidence:**", "", ...proposal.evidence.map(item => `- ${markdownText(item.text)} (${item.sourceUrl})`),
+      "", "**Limitations:** " + markdownText(proposal.limitations), "");
+  }
+  return lines.join("\n");
+}
