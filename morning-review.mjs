@@ -58,7 +58,7 @@ export function tomorrowMove(review) {
     draft: [first.hook, first.draft, first.cta].join("\n\n") };
 }
 
-const markdownText = value => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+const markdownText = value => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replace(/[\\`*_[\]#!|]/g, "\\$&");
 
 export function morningMarkdown(review) {
   const approved = approvedProposals(review);
@@ -66,9 +66,15 @@ export function morningMarkdown(review) {
   const lines = [
     "# Your First Morning", "", markdownText(review.brief.brand),
     "", review.brief.sourceUrl ? "Website: " + review.brief.sourceUrl : "Source: Public copy supplied by the founder (not independently verified).",
-    "", "Approved drafts from a one-time prototype brief. Nothing was published.",
+    "", "Approved marketing drafts.",
     review.brief.generationMode === "rule_based" ? "Generation: Rule-based drafts." : "Generation: AI-generated drafts.", "",
   ];
+  if (review.brief.hero) {
+    lines.push("## Observed website hero", "", markdownText(review.brief.hero.headline),
+      "", ...(review.brief.hero.copy ? [markdownText(review.brief.hero.copy), ""] : []),
+      ...(review.brief.hero.cta ? ["Observed CTA — " + markdownText(review.brief.hero.cta), ""] : []),
+      review.brief.hero.sourceUrl, "");
+  }
   const move = tomorrowMove(review);
   if (move) lines.push("## Tomorrow’s First Move", "", markdownText(move.action), "", markdownText(move.note), "", markdownText(move.draft), "");
   for (const proposal of approved) lines.push(proposalMarkdown(proposal), "");
@@ -79,6 +85,7 @@ export function proposalMarkdown(proposal) {
   const lines = [];
   lines.push(`## ${markdownText(proposal.category)}: ${markdownText(proposal.title)}`, "",
     markdownText(proposal.action), "", "**Reasoning:** " + markdownText(proposal.reasoning), "");
+  if (proposal.metric) lines.push("**Measure:** " + markdownText(proposal.metric), "");
   if (proposal.currentWording?.length) {
     lines.push("**Current website wording:**", "", ...proposal.currentWording.map(item => `- ${markdownText(item.text)} (${item.sourceUrl || "founder-supplied public copy"})`), "");
   }

@@ -10,6 +10,7 @@ const base = {
   evidenceIds: ["E1"],
   action: "Show how the day pack changes from work to an evening out.",
   reasoning: "The removable sleeve makes the change easy to demonstrate.",
+  metric: "Clicks to the day pack page divided by ad impressions.",
   limitations: "The draft assumes the removable sleeve is included; confirm before publishing.",
 };
 

@@ -17,39 +17,54 @@ export function downloadFile(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 15_000);
 }
 
-function write(ctx, value, x, y, width, { size, maxLines, color, weight = 600 }) {
-  let lines;
-  const minimum = Math.min(size, 22);
-  while (true) {
-    ctx.font = `${weight} ${size}px system-ui, sans-serif`;
-    lines = [];
+const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+function wrap(ctx, value, width) {
+  const lines = [];
+  for (const paragraph of value.trim().split(/\n+/u)) {
     let line = "";
-    for (const word of value.trim().split(/\s+/u)) {
-      const pieces = ctx.measureText(word).width <= width ? [word] : Array.from(word);
-      for (const piece of pieces) {
-        const candidate = line + (line && pieces.length === 1 ? " " : "") + piece;
-        if (line && ctx.measureText(candidate).width > width) {
+    for (const word of paragraph.trim().split(/\s+/u)) {
+      const next = line ? `${line} ${word}` : word;
+      if (ctx.measureText(next).width <= width) {
+        line = next;
+        continue;
+      }
+      if (line) lines.push(line);
+      line = "";
+      if (ctx.measureText(word).width <= width) {
+        line = word;
+        continue;
+      }
+      for (const { segment } of segmenter.segment(word)) {
+        if (line && ctx.measureText(line + segment).width > width) {
           lines.push(line);
-          line = piece;
-        } else line = candidate;
+          line = "";
+        }
+        line += segment;
       }
     }
     if (line) lines.push(line);
-    if (lines.length <= maxLines || size === minimum) break;
-    size = Math.max(minimum, size - 4);
   }
-  if (lines.length > maxLines) {
-    lines = lines.slice(0, maxLines);
-    const last = lines.length - 1;
-    while (ctx.measureText(lines[last] + "…").width > width) lines[last] = lines[last].slice(0, -1);
-    lines[last] += "…";
-  }
-  ctx.fillStyle = color;
-  ctx.textBaseline = "top";
-  lines.forEach((line, index) => ctx.fillText(line, x, y + index * size * 1.12));
+  return lines;
 }
 
-export async function adMockupPng(proposal, brand, format) {
+function write(ctx, value, box, { size, color, weight = 600 }) {
+  const { x, y, width, height } = box;
+  const minimum = 20;
+  for (let fontSize = size; fontSize >= minimum; fontSize -= 2) {
+    ctx.font = `${weight} ${fontSize}px system-ui, sans-serif`;
+    const lines = wrap(ctx, value, width);
+    const lineHeight = fontSize * 1.22;
+    if (lines.length * lineHeight > height) continue;
+    ctx.fillStyle = color;
+    ctx.textBaseline = "top";
+    lines.forEach((line, index) => ctx.fillText(line, x, y + index * lineHeight));
+    return;
+  }
+  throw new Error("This copy is too long for a readable PNG mockup.");
+}
+
+export async function adMockupPng(proposal, brand, format, { background = "#672c25", ink = "#fff8ea" } = {}) {
   const layout = layouts[format];
   if (!layout || proposal.id !== "advertising") throw new Error("Unknown advertisement layout.");
   const { width, height } = layout;
@@ -58,25 +73,25 @@ export async function adMockupPng(proposal, brand, format) {
   Object.assign(canvas, { width, height });
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas is unavailable.");
-  const cream = "#F5E9CB";
-  const red = "#D70800";
   const banner = format === "banner";
-  const pad = Math.round(width * (banner ? .04 : .07));
-  const usable = width - 2 * pad;
-  ctx.fillStyle = red;
+  const pad = Math.round(width * (banner ? .055 : .085));
+  const contentWidth = width - 2 * pad;
+  const box = (top, size, inset = 0) => ({ x: pad + inset, y: top, width: contentWidth - 2 * inset, height: size });
+  ctx.fillStyle = background;
   ctx.fillRect(0, 0, width, height);
-  ctx.strokeStyle = "#F5E9CB";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(pad, pad, usable, height - 2 * pad);
-  const contentWidth = banner ? Math.round(usable * .7) : usable - 64;
-  const x = pad + 32;
-  write(ctx, brand, x, pad + 25, contentWidth, { size: 32, maxLines: 1, color: cream });
-  write(ctx, headline, x, height * .27, contentWidth, { size: banner ? 58 : format === "story" ? 138 : 100, maxLines: 3, color: cream, weight: 800 });
-  write(ctx, hook, x, height * (banner ? .59 : .63), contentWidth, { size: banner ? 31 : 45, maxLines: 2, color: cream });
-  ctx.fillStyle = cream;
-  ctx.fillRect(x, height * .78, contentWidth, banner ? 65 : 82);
-  write(ctx, cta, x + 18, height * .78 + (banner ? 5 : 12), contentWidth - 36, { size: banner ? 25 : 32, maxLines: 2, color: "#191919", weight: 800 });
-  write(ctx, "Illustrative ad mockup", x, height - pad - (banner ? 20 : 32), usable - 64, { size: banner ? 18 : 24, maxLines: 1, color: cream });
+  write(ctx, brand, box(pad, height * .095), { size: 34, color: ink, weight: 760 });
+  ctx.fillStyle = ink;
+  ctx.fillRect(pad, height * .205, contentWidth, 2);
+  write(ctx, headline, box(height * .245, height * .37), { size: banner ? 66 : format === "story" ? 132 : 104, color: ink, weight: 840 });
+  if (hook.trim() !== headline.trim()) {
+    write(ctx, hook, box(height * .63, height * .12), { size: banner ? 34 : 46, color: ink });
+  }
+  ctx.fillStyle = ink;
+  const ctaTop = height * .775;
+  const ctaHeight = height * .125;
+  ctx.fillRect(pad, ctaTop, contentWidth, ctaHeight);
+  write(ctx, cta, box(ctaTop + 10, ctaHeight - 18, 18), { size: banner ? 30 : 36, color: background, weight: 800 });
+  write(ctx, "Draft ad mockup", box(height * .933, height * .067), { size: 22, color: ink });
   return new Promise((resolve, reject) => {
     canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("PNG encoding failed.")), "image/png");
   });
