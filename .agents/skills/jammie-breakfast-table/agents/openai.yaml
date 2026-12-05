@@ -1,4 +1,0 @@
-interface:
-  display_name: "Jammie Breakfast Table"
-  short_description: "Maintain the Toast and Spare Chair experience"
-  default_prompt: "Use $jammie-breakfast-table to improve the sender and recipient experience while preserving Jammie Toast’s visual identity."

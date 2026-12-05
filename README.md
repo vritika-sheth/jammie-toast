@@ -1,32 +1,34 @@
-# Jammie’s Breakfast Table
+# Jammie — The Decision Room
 
-Jammie Toast’s original design, toast mascot and private creative check, extended with The Spare Chair. Leave someone a fresh idea, a customer perspective or a few minutes of your time. They can open the contribution, make something useful from it, then pass the toast to someone else.
+Jammie prepares the marketing work. The reviewer makes the call. Each fictional brand brief includes three proposals, context, rationale and original creative mockups. Yes and no both lead forward. The review summary shows the decisions made and introduces Jammie only after the workflow is complete.
+
+This evolves Vritika Sheth’s **Jammie Toast** and Pranay Sah’s **Spare Chair / Breakfast Table** contribution in the same repository. The original palette and font choices stay. The earlier invitations, toast, chair, private freshness score, and public rankings remain recoverable from Git history.
 
 ## Run and test
 
-This is a vanilla HTML, CSS and JavaScript site with no build step or dependencies to install.
+The site uses static HTML, CSS and JavaScript modules. There are no application dependencies, build steps or backend credentials.
 
 ```sh
 python3 -m http.server 8000
 node --test
 ```
 
-Open `http://localhost:8000`. Create an invitation and open its entire link in a separate browser session. Use an HTTPS preview host to test with a second device. Native mobile sharing and clipboard access depend on the browser. Selectable text is available when clipboard access is denied.
+Open http://localhost:8000. Enter the room for a solo review, choose another brief from the library, or open the daily brief. The daily brief rotates through the versioned library by UTC date. It is curated, and does not imply fresh research or a live campaign.
 
-Set `officialWaitlist` in [breakfast-config.mjs](./breakfast-config.mjs) to the confirmed HTTPS waitlist URL. With an empty value the CTA falls back to the Jammie.ai homepage and says so. The current app counts outbound click intent only. Verified registrations would need an agreed campaign identifier and conversion reporting from the official destination. Do not append an invented attribution parameter or count a CTA click as a registration.
+Set `officialWaitlist` in [decision-config.mjs](decision-config.mjs) to the confirmed HTTPS destination. With a blank or invalid URL, the CTA opens https://jammie.ai/ and labels that fallback.
 
-## Privacy and Supabase audit
+## Comparisons and privacy
 
-The historical `toasts` schema grants public reads and anonymous inserts. Records can contain a brand, founder name, country, referral values and individual ratings. The previous client pulled full records and displayed named rankings, including negative ratings. The Breakfast Table client makes no Supabase requests. The competitor flow and public rankings are preserved in Git history and absent from the live UI. The original three self-check questions, score formula, mascot and Canvas image can still be used privately. No names or brand inputs are requested for the self-check.
+- **Same-device comparison.** Two real people take turns on one device, reviewing the identical brief version and order. The UI reveals both sets only after the second review. State lives in page memory. It is a local handoff, with no authenticated rooms or server-enforced secrecy. Leave the review or reload to discard it.
+- **Editorial reference.** Solo reviewers can expand the curated editorial perspective after their three calls. These are illustrative recommendations written for the demo, separate from actual Jammie output.
+- **Online matching and community stats.** The repo has no verified private review backend. These features are unavailable. The historical [Supabase schema](supabase.sql) allows public reads and anonymous inserts to the old toast table. The Decision Room sends no requests to it, and no policies or data were changed. A future remote implementation needs isolated, authenticated rooms, authorized submissions, server-side reveal rules, expiry and abuse protections.
 
-[supabase.sql](./supabase.sql) remains historical reference. No production data or policies were changed. Before operating the old backend again, its owner should separately review public-read and insert policies, existing records, and any necessary access changes.
+## Measurement
 
-Invitations are stateless and use a versioned URL fragment with curated codes and a randomly generated identifier. No names, arbitrary messages or contact details go into the link. The URL fragment is handled in the browser. Anyone who receives the link can open it. No messages are stored, and accepting a chair is only a local UI action.
+The app emits allowlisted `decision-room:event` DOM events and keeps page-local counters for entry, brief starts and completions, elapsed solo time, same-device comparison, editorial comparison, daily brief starts, and Jammie CTA views and clicks. Events include curated IDs, review mode and measured duration where relevant. Individual votes, identity, IP addresses and private business data are excluded.
 
-## Analytics
+[decision-analytics.mjs](decision-analytics.mjs) exposes the in-memory counters and rates for inspection. The CTA view uses viewport intersection and the elapsed time uses the browser’s monotonic clock. Refreshing clears metrics. There is no analytics collector, cross-visitor funnel, returning-visitor attribution, matching or community event stream. A CTA click measures intent. Verified waitlist conversion requires authoritative events from Jammie’s official destination.
 
-The app emits a `breakfast-table:event` DOM event for each supported interaction. It includes only the event name, fixed campaign code and, where relevant, the contribution or format category. No collector is configured. The Daily Freshness Board shows only activity recorded in the current tab for the current UTC day. A bounded browser-local list deduplicates valid invitation opens and excludes invitations created in that same browser when storage is available. Opens are distinct from share attempts and cannot establish who received a message.
+## Codex skill
 
-## Codex project skill
-
-From this checkout, ask Codex to use `$jammie-breakfast-table` when editing or reviewing the experience. The skill is in [.agents/skills/jammie-breakfast-table](./.agents/skills/jammie-breakfast-table). Start by reading the existing implementation and test both sides of the invitation.
+Use `$jammie-decision-room` from this checkout when extending or reviewing the workflow. The [project skill](.agents/skills/jammie-decision-room/SKILL.md) documents product, brand and privacy invariants. Test entry, decisions, comparisons, summary and the CTA before review.
