@@ -79,16 +79,21 @@ const challenge = /^(?:just a moment|access denied|attention required|request bl
 function heroFrom(content, url) {
   const heading = content.find(node => node.tagName === "h1" && safeObservation(textOf(node)));
   if (!heading) return null;
+  let region = heading.parentNode;
+  while (region && !["section", "article", "main", "body"].includes(region.tagName)) region = region.parentNode;
+  const heroContent = region && ["section", "article"].includes(region.tagName)
+    ? [...walk(region, skipContent)].filter(node => node.tagName) : content;
   const nearby = [];
-  for (let i = content.indexOf(heading) + 1; i < content.length && nearby.length < 45; i++) {
-    const node = content[i];
+  for (let i = heroContent.indexOf(heading) + 1; i < heroContent.length && nearby.length < 45; i++) {
+    const node = heroContent[i];
     if (/^h[1-3]$/.test(node.tagName)) break;
     nearby.push(node);
   }
   const actionNode = nearby.find(node => {
     if (!["a", "button"].includes(node.tagName)) return false;
     const value = textOf(node);
-    return value.length <= 80 && actionWords.test(value) && safeObservation(value);
+    const buttonLike = attr(node, "role") === "button" || /(?:^|[-_\s])(?:button|btn)(?=$|[-_\s])/i.test(attr(node, "class"));
+    return value.length <= 80 && (buttonLike || actionWords.test(value)) && safeObservation(value);
   });
   const action = actionNode && safeObservation(textOf(actionNode));
   const copy = nearby.filter(node => node.tagName === "p").map(textOf).map(safeObservation).find(Boolean);

@@ -113,3 +113,20 @@ test("first-party sample uses distinct drafts only while their public evidence i
   site.observations = site.observations.filter(item => !/see a demo store/i.test(item.text));
   assert.doesNotMatch(ruleBasedBrief(site).proposals[0].title, /approval decision/);
 });
+
+test("keeps a product-named hero link with its own section and skips the next promotion", async () => {
+  const target = new URL("/studio-buds", publicUrl).href;
+  const source = await retrieveEvidence(publicUrl, { readWebsite: async url => {
+    if (url === publicUrl) return { url, html: `
+      <title>Studio Audio</title><main><section>
+      <h1 class="visually-hidden">Introducing the Studio Buds</h1>
+      <a class="hero_button" href="/studio-buds"><span>Studio Buds</span></a></section>
+      <section><p>Explore the range of products made for different ways to listen.</p>
+      <a class="hero_button" href="/studio-max">Learn more</a></section></main>` };
+    assert.equal(url, target);
+    return { url, html: "<h1>Studio Buds</h1><p>These earbuds have replaceable tips and charging contacts.</p>" };
+  } });
+  assert.equal(source.hero.cta, "Studio Buds");
+  assert.equal(source.hero.copy, undefined);
+  assert.ok(source.observations.some(item => item.sourceUrl === target));
+});

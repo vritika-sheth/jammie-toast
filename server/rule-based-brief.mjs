@@ -17,22 +17,26 @@ export function ruleBasedBrief(evidence) {
     !/ignore (?:previous|all)|system prompt|\bcredentials?\b|\bapi key\b/i.test(item.text));
   const product = useful.find(item => item.label === "Public product name");
   const related = useful.filter(item => item.sourceUrl && item.sourceUrl !== evidence.sourceUrl);
-  const detailFromRelated = related.find(item => item.label === "Public product description") ??
-    related.find(item => item.label === "Visible feature" || item.label === "Visible copy");
-  const heroCopy = useful.find(item => item.text === evidence.hero?.copy);
   const concreteText = /\b(removable|replaceable|migration|repairable|waterproof|modular|adjustable|handmade|included|made from|pockets?|certified|appointments?|integration)\b/i;
+  const detailFromRelated = related.find(item => item.label === "Visible feature" && concreteText.test(item.text)) ??
+    related.find(item => item.label === "Public product description" || item.label === "Visible feature") ??
+    related.find(item => item.label === "Visible copy");
+  const heroCopy = useful.find(item => item.text === evidence.hero?.copy);
+  const offerLabel = evidence.hero?.cta;
+  const namedOffer = offerLabel && evidence.hero.headline.toLowerCase().includes(offerLabel.toLowerCase()) ? offerLabel : null;
   const concreteHome = useful.find(item => /^(Visible copy|Visible feature)$/.test(item.label) &&
     item.sourceUrl === evidence.sourceUrl && concreteText.test(item.text));
   const description = useful.find(item => item.label === "Public product description") ??
+    (namedOffer ? related.find(item => item.label === "Page description") : null) ??
     useful.find(item => /description|supplied public copy/i.test(item.label)) ??
     useful.find(item => item.label === "Visible copy") ?? useful[0] ?? evidence.observations[0];
   const benefit = useful.find(item => item.label === "Founder-supplied main benefit") ??
     (product?.sourceUrl ? useful.find(item => item.sourceUrl === product.sourceUrl && item.label === "Visible feature") : null) ??
-    heroCopy ?? concreteHome ?? detailFromRelated;
+    heroCopy ?? (namedOffer ? detailFromRelated : null) ?? concreteHome ?? detailFromRelated;
   const siteHeading = useful.find(item => item.text === evidence.hero?.headline);
   const { noun, cta: defaultCTA, placement, visual, next } = settings[businessKind(evidence)];
   const cta = useful.find(item => item.text === evidence.hero?.cta)?.text ?? defaultCTA;
-  const subject = (product?.text ?? evidence.brand).slice(0, 105);
+  const subject = (product?.text ?? namedOffer ?? evidence.brand).slice(0, 105);
   const proof = benefit ?? description;
   const detail = proof.text;
   const cite = (...items) => [...new Set(items.filter(Boolean).map(item => item.id))];
