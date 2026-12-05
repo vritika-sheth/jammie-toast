@@ -48,10 +48,11 @@ function reply(res, status, value) {
 
 function createHandler(overrides = {}) {
   return async function handler(req, res) {
-    const providerKey = (overrides.key ?? process.env.OPENAI_API_KEY)?.trim();
-    if (req.method === "GET") return reply(res, 200, { status: providerKey ? "configured" : "unavailable" });
-    const [{ normalizeWebsite, fetchPublicWebsite, MorningError }, { retrieveEvidence, extractPastedEvidence }, { generateBrief }] =
-      await Promise.all([import("../server/public-site.mjs"), import("../server/evidence.mjs"), import("../server/generate-brief.mjs")]);
+    const { generateBrief, providerConfig } = await import("../server/generate-brief.mjs");
+    const config = providerConfig(overrides.env ?? process.env, overrides.key);
+    if (req.method === "GET") return reply(res, 200, { status: config.key ? "configured" : "unavailable" });
+    const [{ normalizeWebsite, fetchPublicWebsite, MorningError }, { retrieveEvidence, extractPastedEvidence }] =
+      await Promise.all([import("../server/public-site.mjs"), import("../server/evidence.mjs")]);
     if (req.method !== "POST") {
       res.setHeader("Allow", "GET, POST");
       return reply(res, 405, { code: "method", message: "Use POST to prepare a brief." });
@@ -74,7 +75,7 @@ function createHandler(overrides = {}) {
       return reply(res, 400, { code: error instanceof MorningError ? error.code : "invalid_input",
         message: error instanceof MorningError ? error.message : "Send a valid public website URL or public product copy." });
     }
-    if (!providerKey) {
+    if (!config.key) {
       return reply(res, 503, { code: "configuration_unavailable", message: "The AI provider is not configured for this deployment. Open an example brief while the project owner connects it." });
     }
     if (!(overrides.rateLimit ?? acceptRequest)(req)) {
@@ -107,7 +108,7 @@ function createHandler(overrides = {}) {
       }
       stage("preparing");
       const brief = await (overrides.generate ?? generateBrief)(evidence, {
-        key: providerKey, model: process.env.OPENAI_MODEL || "gpt-4o-mini",
+        ...config, fetchImpl: overrides.fetchImpl,
         onValidate: () => stage("organizing"),
       });
       return finish(200, brief);

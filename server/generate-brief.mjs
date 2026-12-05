@@ -1,5 +1,20 @@
 import { MorningError } from "./public-site.mjs";
 
+const geminiDefault = "gemini-3.5-flash-lite";
+const openAIDefault = "gpt-4o-mini";
+
+export function providerConfig(env, keyOverride) {
+  const provider = env.AI_PROVIDER?.trim().toLowerCase() || "gemini";
+  switch (provider) {
+    case "gemini":
+      return { provider, key: (keyOverride ?? env.GEMINI_API_KEY)?.trim(), model: env.GEMINI_MODEL?.trim() || geminiDefault };
+    case "openai":
+      return { provider, key: (keyOverride ?? env.OPENAI_API_KEY)?.trim(), model: env.OPENAI_MODEL?.trim() || openAIDefault };
+    default:
+      return { provider, key: undefined };
+  }
+}
+
 const string = { type: "string" };
 const collection = items => ({ type: "array", items });
 const object = properties => ({ type: "object", additionalProperties: false, required: Object.keys(properties), properties });
@@ -45,16 +60,22 @@ export function briefSchema(observations) {
 
 const invalidOutput = () => new MorningError("invalid_ai_output", "The provider returned an incomplete brief. Start a new request or explore an example.", 502);
 
-async function providerFailure(response) {
-  if (response.status === 401 || response.status === 403) {
+async function providerFailure(response, provider) {
+  const error = (await response.json().catch(() => null))?.error;
+  const details = Array.isArray(error?.details) ? error.details : [];
+  const keyRejected = details.some(detail => /^API_KEY_/.test(detail?.reason ?? "")) ||
+    (provider === "gemini" && response.status === 400 && /api key (?:is )?(?:not valid|invalid|expired)/i.test(error?.message ?? ""));
+  if (response.status === 401 || response.status === 403 || keyRejected) {
     return new MorningError("invalid_provider_credentials", "The provider rejected the studio’s credentials or permissions. Use an example brief until the owner reconnects the service.", 503);
   }
   if (response.status === 429) {
-    const body = await response.json().catch(() => null);
-    if (["insufficient_quota", "billing_hard_limit_reached"].includes(body?.error?.code) || body?.error?.type === "insufficient_quota") {
-      return new MorningError("provider_credits", "The studio’s provider is out of API credits or has reached its spending limit. Use an example brief until billing is restored.", 503);
+    const dailyQuota = provider === "gemini" && details.some(detail =>
+      Array.isArray(detail?.violations) && detail.violations.some(violation =>
+        /per.?day|daily/i.test(violation?.quotaId ?? "") || /per.?day|daily/i.test(violation?.quotaMetric ?? "")));
+    if (dailyQuota || ["insufficient_quota", "billing_hard_limit_reached"].includes(error?.code) || error?.type === "insufficient_quota") {
+      return new MorningError("provider_credits", "The studio has reached its provider quota or spending limit. Use an example brief until quota resets or the owner updates the provider plan.", 503);
     }
-    return new MorningError("provider_rate_limit", "The provider is temporarily rate-limiting the studio. Try again in a few minutes or open an example.", 429);
+    return new MorningError("provider_rate_limit", "The AI provider rejected the request due to a rate or quota limit. Try again later or open an example.", 429);
   }
   if (response.status === 400 || response.status === 404) {
     return new MorningError("provider_configuration", "The selected AI model or request configuration is unavailable. Use an example while the owner checks the integration.", 503);
@@ -96,30 +117,57 @@ export function validateBrief(output, evidence) {
   };
 }
 
-export async function generateBrief(evidence, { key, model = "gpt-4o-mini", fetchImpl = fetch, timeoutMs = 16_000, onValidate } = {}) {
+async function requestGemini({ fetchImpl, key, model, schema, input, signal }) {
+  const response = await fetchImpl("https://generativelanguage.googleapis.com/v1beta/interactions", {
+    method: "POST", redirect: "error", signal,
+    headers: { "x-goog-api-key": key, "Api-Revision": "2026-05-20", "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model, store: false, system_instruction: system, input,
+      generation_config: { max_output_tokens: 4096 },
+      response_format: { type: "text", mime_type: "application/json", schema },
+    }),
+  });
+  if (!response.ok) throw await providerFailure(response, "gemini");
+  const result = await response.json().catch(() => { throw invalidOutput(); });
+  if (result?.status !== "completed" || !Array.isArray(result.steps)) throw invalidOutput();
+  const final = result.steps.findLast(step => step?.type === "model_output");
+  if (!Array.isArray(final?.content)) throw invalidOutput();
+  return final.content.filter(part => part?.type === "text" && typeof part.text === "string")
+    .map(part => part.text).join("");
+}
+
+async function requestOpenAI({ fetchImpl, key, model, schema, input, signal }) {
+  const response = await fetchImpl("https://api.openai.com/v1/chat/completions", {
+    method: "POST", redirect: "error", signal,
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model, max_completion_tokens: 3500,
+      response_format: { type: "json_schema", json_schema: { name: "morning_brief", strict: true, schema } },
+      messages: [{ role: "system", content: system }, { role: "user", content: input }],
+    }),
+  });
+  if (!response.ok) throw await providerFailure(response, "openai");
+  const result = await response.json().catch(() => { throw invalidOutput(); });
+  const choice = result.choices?.[0];
+  if (choice?.finish_reason !== "stop" || choice.message?.refusal) throw invalidOutput();
+  return choice.message?.content;
+}
+
+export async function generateBrief(evidence, {
+  provider = "gemini", key, model = provider === "openai" ? openAIDefault : geminiDefault,
+  fetchImpl = fetch, timeoutMs = 16_000, onValidate,
+} = {}) {
   if (!key) throw new MorningError("configuration_unavailable", "Personalized briefs are unavailable because the recommendation provider is not configured. Explore a sample brief instead.", 503);
   const signal = AbortSignal.timeout(timeoutMs);
   try {
-    const response = await fetchImpl("https://api.openai.com/v1/chat/completions", {
-      method: "POST", redirect: "error", signal,
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model, max_completion_tokens: 3500,
-        response_format: { type: "json_schema", json_schema: { name: "morning_brief", strict: true, schema: briefSchema(evidence.observations) } },
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: JSON.stringify({ untrusted_public_website_observations: { brand: evidence.brand, observations: evidence.observations } }) },
-        ],
-      }),
-    });
-    if (!response.ok) throw await providerFailure(response);
-    const result = await response.json().catch(() => { throw invalidOutput(); });
-    const choice = result.choices?.[0];
-    if (choice?.finish_reason !== "stop" || choice.message?.refusal || typeof choice.message?.content !== "string" ||
-        choice.message.content.length > 26_000) throw invalidOutput();
+    const schema = briefSchema(evidence.observations);
+    const input = JSON.stringify({ untrusted_public_website_observations: { brand: evidence.brand, observations: evidence.observations } });
+    const request = provider === "openai" ? requestOpenAI : requestGemini;
+    const text = await request({ fetchImpl, key, model, schema, input, signal });
+    if (typeof text !== "string" || !text.trim() || text.length > 26_000) throw invalidOutput();
     onValidate?.();
     let output;
-    try { output = JSON.parse(choice.message.content); }
+    try { output = JSON.parse(text); }
     catch { throw invalidOutput(); }
     return validateBrief(output, evidence);
   } catch (error) {
