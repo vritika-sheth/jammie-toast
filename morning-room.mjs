@@ -1,8 +1,9 @@
-import { approvedProposals, morningMarkdown, moveMorning, startMorning, voteMorning, workFields, proposalMarkdown } from "./morning-review.mjs";
+import { adLayouts, adMockupPng, downloadFile } from "./morning-assets.mjs";
+import { approvedProposals, morningMarkdown, moveMorning, startMorning, voteMorning, workFields, proposalMarkdown, tomorrowMove } from "./morning-review.mjs";
 
 import { buildEditorialLanding, enhanceEditorial } from "./editorial-landing.mjs";
 import { createCreativeStudio, createSampleStudio, studioCategory } from "./creative-studio.mjs";
-import { morningStages, readMorningResponse } from "./morning-progress.mjs";
+import { morningStages, morningRequest, hasMorningProposals } from "./morning-progress.mjs";
 
 export function createMorningRoom({ element, group, button, heading, mount, sample, track, destination }) {
   let website = "";
@@ -18,8 +19,9 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
   let run;
   let pending;
   let completed = false;
+  let feedback = null;
 
-  const record = (event, proposal) => track(event, { mode: "personalized", proposal });
+  const record = (event, details = {}) => track(event, { mode: "personalized", ...details });
 
   function landing(focus = false, problem = null, useCopy = false) {
     pending?.abort();
@@ -119,7 +121,7 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
     pending?.abort();
     const controller = new AbortController();
     pending = controller;
-    const timer = setTimeout(() => controller.abort(), 29_000);
+    const started = performance.now();
     const page = element("section", undefined, "inner morning-loading");
     const status = element("p", "Requesting your brief", "mono processing-status");
     status.setAttribute("role", "status");
@@ -150,26 +152,39 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
         else row.removeAttribute("aria-current");
       });
     }
+    const ready = button("Use the prepared brief now", "use-ready-brief", () => {
+      if (!draft || pending !== controller) return;
+      acceptBrief({ ...draft, fallbackReason: "founder_choice" });
+      controller.abort();
+    }, "primary");
+    const waitingActions = group("entry-actions", button("Cancel", "cancel-morning", () => landing(true, null, payload.mode === "pasted")),
+      button("Explore an example brief", "sample", () => { pending = null; controller.abort(); sample(); }, "text-button"));
+    let draft;
+    function acceptBrief(brief) {
+      if (!hasMorningProposals(brief)) throw new Error("");
+      run = startMorning(brief);
+      completed = false;
+      feedback = null;
+      record("website_analysis_completed", { durationMs: Math.round(performance.now() - started), generation: brief.generationMode });
+      record("brief_started");
+      discovery();
+      pending = null;
+    }
     page.append(element("p", "Your First Morning / In progress", "kicker"), heading("Preparing tomorrow."), group("analysis-panel", scan, group("analysis-notes", status, steps)),
-      group("entry-actions", button("Cancel", "cancel-morning", () => landing(true, null, payload.mode === "pasted")),
-        button("Explore an example brief", "sample", () => { pending = null; controller.abort(); sample(); }, "text-button")));
+      waitingActions);
     mount(page);
     record("website_analysis_started");
     try {
-      const response = await fetch("/api/morning", {
-        method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
-        body: JSON.stringify(payload), signal: controller.signal,
+      const brief = await morningRequest(payload, {
+        signal: controller.signal,
+        onStage: updateStage,
+        onDraft: candidate => {
+          draft = candidate;
+          waitingActions.prepend(ready);
+          status.textContent = "A brief is ready. AI is refining the drafts.";
+        },
       });
-      const body = await readMorningResponse(response, updateStage);
-      if (pending !== controller) return;
-      if (!Array.isArray(body.proposals) || body.proposals.map(item => item.id).join(",") !== "advertising,website,campaign") {
-        throw new Error("");
-      }
-      run = startMorning(body);
-      completed = false;
-      record("website_analysis_completed");
-      record("brief_started");
-      discovery();
+      if (pending === controller) acceptBrief(brief);
     } catch (error) {
       if (pending !== controller) return;
       record("website_analysis_failed");
@@ -181,7 +196,6 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
       }, payload.mode === "pasted");
 
     } finally {
-      clearTimeout(timer);
       if (pending === controller) pending = null;
     }
   }
@@ -202,7 +216,7 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
         : "Based on information visible on the public page."));
     const review = button("Review my marketing directions ↗", "open-studio", proposal, "primary");
     cover.append(review);
-    if (brief.generationMode === "rule_based") cover.append(element("p", "AI generation was unavailable. These drafts use templates grounded in the supplied evidence.", "mono"));
+    if (brief.generationMode === "rule_based") cover.append(element("p", "These drafts use templates grounded in the supplied evidence.", "mono"));
     const board = group("discovery-board");
     const confirmed = evidence.filter(item => /^Public (?:product (?:name|category)|business category|price)$/.test(item.label));
     const positioning = evidence.find(item => /^(Public product description|Page description)$/.test(item.label));
@@ -289,8 +303,9 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
     for (const [vote, label, style] of [["yes", "Approve direction", "primary"], ["no", "Decline direction", "secondary"]]) {
       const control = button(label, `morning-${vote}`, event => {
         if (event.detail > 1 || run.position !== index) return;
+        const changed = run.votes[index] !== vote;
         run = voteMorning(run, item.id, vote);
-        record(vote === "yes" ? "recommendation_approved" : "recommendation_declined", item.id);
+        if (changed) record(vote === "yes" ? "recommendation_approved" : "recommendation_declined", { proposal: item.id });
         if (run.votes.includes(null)) proposal();
         else {
           if (!completed) record("brief_completed");
@@ -326,9 +341,10 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
 
   function result() {
     const approved = approvedProposals(run);
+    const move = tomorrowMove(run);
     const page = element("section", undefined, "result-page morning-result");
     const summary = group("result-title",
-      element("p", "Your First Morning · " + generationLabel(run.brief), "kicker"), heading("The work is ready."),
+      element("p", "Ready to Use portfolio · " + generationLabel(run.brief), "kicker"), heading("The work is ready."),
       element("p", approved.length
         ? `${approved.length} approved · ${3 - approved.length} declined. Your drafts are ready to take away.`
         : "You declined all three proposals. Your brief is empty.", "intro"));
@@ -355,12 +371,48 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
         manual.select();
       }
     }
+    function saveText(text, filename, proposal) {
+      downloadFile(new Blob([text], { type: "text/markdown;charset=utf-8" }), filename);
+      record("brief_downloaded", { proposal, format: "markdown" });
+      status.textContent = "Markdown download requested.";
+    }
+    const firstMove = element("article", undefined, "morning-first-move");
+    if (move) {
+      const work = element("p", move.draft, "first-move-draft");
+      firstMove.append(element("p", "Tomorrow’s First Move", "kicker"), element("h2", move.action),
+        element("p", move.note), work, button("Copy this draft", "copy-first-move", () => copyText(move.draft, "First move", firstMove)));
+    }
     for (const item of approved) {
       const card = element("article", undefined, "results-card morning-approved");
       const evidence = sources(item);
       evidence.open = true;
       const tools = group("portfolio-tools");
-      tools.append(button("Copy deliverable", `copy-${item.id}`, () => copyText(generationLabel(run.brief) + "\n\n" + proposalMarkdown(item), item.category, tools)));
+      const deliverable = generationLabel(run.brief) + "\n\n" + proposalMarkdown(item);
+      tools.append(button("Copy deliverable", `copy-${item.id}`, () => copyText(deliverable, item.category, tools)),
+        button("Download deliverable", `download-${item.id}`, () => saveText(deliverable, `jammie-${item.id}.md`, item.id)));
+      if (item.id === "advertising") {
+        const format = element("select");
+        format.id = "ad-download-format";
+        for (const [value, { label }] of adLayouts) {
+          const option = element("option", label);
+          option.value = value;
+          format.append(option);
+        }
+        const label = element("label", "PNG layout");
+        label.htmlFor = format.id;
+        const png = button("Download PNG mockup", "download-ad-png", async () => {
+          const layout = format.value;
+          png.disabled = true;
+          try {
+            downloadFile(await adMockupPng(item, run.brief.brand, layout), `jammie-ad-${layout}.png`);
+            status.textContent = "PNG download requested.";
+            record("brief_downloaded", { proposal: item.id, format: "png" });
+          } catch {
+            status.textContent = "The PNG could not be prepared. You can download the ad copy as Markdown.";
+          } finally { png.disabled = false; }
+        }, "primary");
+        tools.append(group("portfolio-png", label, format, png));
+      }
       card.append(group("portfolio-intro", element("p", studioCategory[item.id], "kicker"),
         element("h2", item.title), createCreativeStudio(element, group, item, run.brief.brand, { interactive: false })),
       group("portfolio-detail", element("p", item.action), work(item), evidence,
@@ -370,17 +422,8 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
     if (approved.length) {
       const content = morningMarkdown(run);
       actions.append(button("Copy approved brief", "copy-morning", () => copyText(content, "Approved brief", actions), "primary"),
-      button("Download Markdown", "download-morning", () => {
-        const url = URL.createObjectURL(new Blob([content], { type: "text/markdown;charset=utf-8" }));
-        const download = element("a");
-        Object.assign(download, { href: url, download: "jammie-first-morning.md" });
-        page.append(download);
-        download.click();
-        download.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        record("brief_downloaded");
-        status.textContent = "Markdown download requested.";
-      }), button("Print brief", "print-morning", () => window.print()));
+      button("Download Markdown", "download-morning", () => saveText(content, "jammie-first-morning.md")),
+      button("Print brief", "print-morning", () => window.print()));
     }
     const revise = group("morning-revise", element("h2", "Revisit your calls"));
     const links = group("entry-actions");
@@ -402,7 +445,30 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
       element("p", "This free, one-time prototype uses limited public website information. Jammie prepares work on an ongoing basis, ready for your approval."),
       link);
     if (fallback) jammie.append(element("p", "Opens the Jammie.ai homepage.", "mono fallback-note"));
-    page.append(summary, actions, status, cards, revise, jammie);
+    const question = element("fieldset", undefined, "morning-feedback");
+    if (approved.length) {
+      question.append(element("legend", "Would you actually use this marketing work?"));
+      const feedbackStatus = element("p", feedback ? "Thanks for the feedback." : "Optional · Recorded in this browser session.", "mono");
+      feedbackStatus.setAttribute("role", "status");
+      const choices = group("entry-actions");
+      for (const [value, label] of [["as_prepared", "Yes, as prepared."], ["with_changes", "Yes, with some changes."], ["not_yet", "Not yet."]]) {
+        const control = button(label, `feedback-${value}`, () => {
+          if (feedback) return;
+          feedback = value;
+          record("founder_feedback", { feedback: value });
+          for (const answer of choices.children) answer.setAttribute("aria-pressed", String(answer === control));
+          feedbackStatus.textContent = "Thanks for the feedback.";
+        });
+        control.setAttribute("aria-pressed", String(value === feedback));
+        choices.append(control);
+      }
+      question.append(choices, feedbackStatus);
+    }
+    page.append(summary, actions, status);
+    if (move) page.append(firstMove);
+    page.append(cards, revise);
+    if (approved.length) page.append(question);
+    page.append(jammie);
     mount(page);
     enhanceEditorial(page);
   }
