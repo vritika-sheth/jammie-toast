@@ -284,3 +284,18 @@
   .studio-stage.studio-pair{grid-template-columns:1fr}
   .studio-pair .studio-surface{padding:10px}
 }
+
+.morning-first-move{background:var(--card);padding:clamp(15px,3.5vw,36px);margin:18px 0;border:1px solid var(--red);border-left-width:4px}
+.morning-first-move h2{font-size:clamp(1.35rem,3vw,2.5rem);line-height:1.08;margin:5px 0 9px}
+.first-move-draft{white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0;max-width:76ch}
+.portfolio-tools,.portfolio-png{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.portfolio-png{width:100%}
+.portfolio-png select{max-width:100%;min-height:44px;border:1px solid var(--line);padding:5px;background:var(--card);font:inherit}
+.morning-feedback{min-width:0;margin:24px 0 0;padding:14px;border:1px solid var(--line)}
+.morning-feedback legend{max-width:100%;padding:0 5px;font-weight:800}
+.morning-feedback [aria-pressed=true]{background:var(--red);color:var(--card);border-color:var(--red)}
+.morning-feedback p{margin-top:8px}
+@media print{
+  .morning-first-move .button,.morning-feedback,.morning-first-move textarea{display:none!important}
+  .morning-first-move{break-inside:avoid}
+}

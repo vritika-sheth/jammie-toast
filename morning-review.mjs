@@ -12,7 +12,12 @@ const fieldOrder = {
 };
 
 export function workFields(proposal) {
-  return fieldOrder[proposal.id].map(key => [fieldLabels[key], proposal.deliverable[key]]);
+  const work = fieldOrder[proposal.id].map(key => [fieldLabels[key], proposal.deliverable[key]]);
+  const { copy, cta, variations } = proposal.deliverable;
+  if (proposal.id === "advertising") work.push(["Social caption", `${copy}\n\n${cta}`]);
+  if (proposal.id === "campaign") work.push(["Social captions", variations.map(({ format, hook, draft, cta }) =>
+    `${format} — ${hook}\n${draft}\n${cta}`)]);
+  return work;
 }
 
 export function startMorning(brief) {
@@ -35,6 +40,24 @@ export function approvedProposals(review) {
   return review.brief.proposals.filter((_, index) => review.votes[index] === "yes");
 }
 
+export function tomorrowMove(review) {
+  const approved = approvedProposals(review);
+  const proposal = ["website", "advertising", "campaign"].map(id => approved.find(item => item.id === id)).find(Boolean);
+  if (!proposal) return null;
+  const work = proposal.deliverable;
+  if (proposal.id === "website") {
+    return { proposal, action: "Start with the approved website copy", note: work.placement,
+      draft: [work.headline, work.supportingCopy, work.cta].join("\n\n") };
+  }
+  if (proposal.id === "advertising") {
+    return { proposal, action: "Start with the approved advertisement", note: work.visual,
+      draft: [work.headline, work.hook, work.copy, work.cta].join("\n\n") };
+  }
+  const first = work.variations[0];
+  return { proposal, action: "Start with the first approved campaign creative", note: first.format,
+    draft: [first.hook, first.draft, first.cta].join("\n\n") };
+}
+
 const markdownText = value => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 export function morningMarkdown(review) {
@@ -46,6 +69,8 @@ export function morningMarkdown(review) {
     "", "Approved drafts from a one-time prototype brief. Nothing was published.",
     review.brief.generationMode === "rule_based" ? "Generation: Rule-based drafts." : "Generation: AI-generated drafts.", "",
   ];
+  const move = tomorrowMove(review);
+  if (move) lines.push("## Tomorrow’s First Move", "", markdownText(move.action), "", markdownText(move.note), "", markdownText(move.draft), "");
   for (const proposal of approved) lines.push(proposalMarkdown(proposal), "");
   return lines.join("\n");
 }

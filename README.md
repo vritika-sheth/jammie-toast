@@ -35,9 +35,9 @@ Rate limits are per running server instance, with in-memory request buckets and 
 
 ## Reliability and fallback
 
-Founder-supplied briefs accept an optional public business name, a product or service description, and an optional main benefit. The brief identifies this source instead of citing a website. If the provider is unavailable, the API returns clearly labeled rule-based drafts grounded in retrieved or supplied evidence. The in-app review and Markdown export carry this label. Fictional sample mode remains a separate entry.
+Founder-supplied briefs accept an optional public business name, a product or service description, and an optional main benefit. The brief identifies this source. After evidence extraction, the API immediately validates a rule-based brief. Streaming clients may open it while Gemini has up to 12 seconds to enhance it. A missing key, provider failure or expired budget returns the validated rule-based brief. Retrieval shares an eight-second network deadline and the browser stops waiting at 24 seconds. A completed stream ends with one brief or actionable error.
 
-See the [verification record](docs/reliable-analysis-verification.md) for measured website results. For a live deployment check, confirm the response has three validated proposals and `generationMode: "ai"`. A response with `generationMode: "rule_based"` is a valid fallback, with a safe `fallbackReason` indicating a missing key, provider quota, timeout or another provider error.
+See the [verification record](docs/reliable-analysis-verification.md) for measured website results. For live verification, confirm that the response has three proposals and `generationMode: "ai"`. The `rule_based` mode is separately labeled and carries a safe `fallbackReason`. Fictional samples remain available separately.
 
 ## Editorial review studio
 
@@ -47,9 +47,13 @@ The client opts into newline-delimited JSON progress from the Node function. The
 
 Browser captures: [desktop](docs/screenshots/studio-desktop.jpg), [tablet](docs/screenshots/studio-tablet.jpg), [mobile](docs/screenshots/studio-mobile.jpg), [gallery](docs/screenshots/studio-gallery-desktop.jpg), [analysis](docs/screenshots/studio-loading-mobile.jpg), [discovery](docs/screenshots/studio-discovery-desktop.jpg), [comparison](docs/screenshots/studio-comparison-desktop.jpg), and [approved portfolio](docs/screenshots/studio-portfolio-desktop.jpg). The analysis-to-portfolio captures use mocked provider drafts.
 
+## Ready to Use portfolio
+
+The completed portfolio includes approved ad copy, website copy, storyboards, campaign variations and social captions. Each approved deliverable can be copied or downloaded separately. Approved ads export as Canvas PNG mockups in square, story and landscape formats. Full Markdown and print remain available. Tomorrow’s First Move shows the suggested starting action and its exact draft, selected only from the approved work.
+
 ## Analytics
 
-The existing `decision-room:event` DOM events distinguish personalized and sample flows. Website analysis, decisions, completion, copy, download and Jammie clicks are measured locally in the page. The app has no analytics collector and emits no website URLs, source text, drafts or identities as analytics. Approved drafts and decisions are held in the current page. A CTA click is not a registration.
+The existing `decision-room:event` events and aggregate counters are browser-local and in memory for the current page session. Personalized successes include duration and whether the draft was AI-generated or rule-based. Decisions, download requests, optional founder feedback and Jammie CTA clicks are tracked without sending URLs, draft text, business identity or feedback to a server. CTA clicks measure navigation intent. Confirmed signups require a separate authoritative source.
 
 ## Codex project skill
 

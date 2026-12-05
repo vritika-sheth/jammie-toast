@@ -162,10 +162,9 @@ async function requestOpenAI({ fetchImpl, key, model, schema, input, signal }) {
 
 export async function generateBrief(evidence, {
   provider = "gemini", key, model = provider === "openai" ? openAIDefault : geminiDefault,
-  fetchImpl = fetch, timeoutMs = 16_000, onValidate,
+  fetchImpl = fetch, timeoutMs = 16_000, signal = AbortSignal.timeout(timeoutMs), onValidate,
 } = {}) {
   if (!key) throw new MorningError("configuration_unavailable", "Personalized briefs are unavailable because the recommendation provider is not configured. Explore a sample brief instead.", 503);
-  const signal = AbortSignal.timeout(timeoutMs);
   try {
     const schema = briefSchema(evidence.observations);
     const input = JSON.stringify({ business_type_hint: businessKind(evidence), untrusted_public_website_observations: { brand: evidence.brand, observations: evidence.observations } });

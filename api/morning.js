@@ -46,6 +46,16 @@ function reply(res, status, value) {
   res.end(JSON.stringify(value));
 }
 
+function withinDeadline(operation, signal, error) {
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(error);
+    if (signal.aborted) return abort();
+    signal.addEventListener("abort", abort, { once: true });
+    Promise.resolve().then(operation).then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
 function createHandler(overrides = {}) {
   return async function handler(req, res) {
     const { generateBrief, providerConfig } = await import("../server/generate-brief.mjs");
@@ -65,7 +75,8 @@ function createHandler(overrides = {}) {
     let copy;
     let details;
     try {
-      const input = await readInput(req);
+      const input = await withinDeadline(() => readInput(req), AbortSignal.timeout(1_500),
+        new MorningError("input_timeout", "The request did not finish uploading. Submit it again.", 408));
       if (input?.mode === "pasted") {
         if (typeof input.copy !== "string" || input.copy.length > 2_500 || input.copy.trim().length < 50) {
           throw new MorningError("invalid_copy", "Enter 50–2,500 characters of public business information.", 400);
@@ -78,7 +89,7 @@ function createHandler(overrides = {}) {
         details = { name: input.name, benefit: input.benefit };
       } else url = normalizeWebsite(input?.url);
     } catch (error) {
-      return reply(res, 400, { code: error instanceof MorningError ? error.code : "invalid_input",
+      return reply(res, error instanceof MorningError ? error.status : 400, { code: error instanceof MorningError ? error.code : "invalid_input",
         message: error instanceof MorningError ? error.message : "Send a valid public website URL or public product copy." });
     }
     if (!(overrides.rateLimit ?? acceptRequest)(req)) {
@@ -91,11 +102,18 @@ function createHandler(overrides = {}) {
       res.setHeader("Cache-Control", "no-store, no-transform");
       res.setHeader("X-Content-Type-Options", "nosniff");
     }
+    let finished = false;
     const message = value => JSON.stringify(value) + "\n";
-    const stage = name => { if (streaming) res.write(message({ stage: name })); };
-    const finish = (status, value) => streaming
-      ? res.end(message(status === 200 ? { brief: value } : { error: value }))
-      : reply(res, status, value);
+    const emit = value => {
+      if (streaming && !finished && !res.destroyed) res.write(message(value));
+    };
+    const stage = name => emit({ stage: name });
+    const finish = (status, value) => {
+      if (finished || res.destroyed) return;
+      finished = true;
+      if (streaming) res.end(message(status === 200 ? { brief: value } : { error: value }));
+      else reply(res, status, value);
+    };
     active++;
     try {
       let evidence;
@@ -104,29 +122,37 @@ function createHandler(overrides = {}) {
         evidence = extractPastedEvidence(copy, details);
       } else {
         stage("reading");
-        evidence = await retrieveEvidence(url.href, {
+        const deadline = AbortSignal.timeout(8_500);
+        evidence = await withinDeadline(() => retrieveEvidence(url.href, {
           readWebsite: overrides.readWebsite ?? fetchPublicWebsite,
-          onExtract: () => stage("positioning"),
-        });
+          onExtract: () => { if (!deadline.aborted) stage("positioning"); },
+        }), deadline, new MorningError("website_timeout", "Reading the website took too long. Try another public page or paste business information.", 504));
       }
       stage("preparing");
+      const draft = { ...ruleBasedBrief(evidence), generationMode: "rule_based" };
       let fallbackReason = "configuration_unavailable";
       if (config.key) {
+        emit({ draft });
+        const deadline = AbortSignal.timeout(overrides.enhancementMs ?? 12_000);
+        const disconnect = new AbortController();
+        const cancel = () => disconnect.abort();
+        res.once?.("close", cancel);
+        const signal = AbortSignal.any([deadline, disconnect.signal]);
         try {
-          const brief = await (overrides.generate ?? generateBrief)(evidence, {
-            ...config, fetchImpl: overrides.fetchImpl,
-            onValidate: () => stage("organizing"),
-          });
+          const brief = await withinDeadline(() => (overrides.generate ?? generateBrief)(evidence, {
+            ...config, fetchImpl: overrides.fetchImpl, signal,
+            onValidate: () => { if (!signal.aborted) stage("organizing"); },
+          }), signal, new MorningError("provider_timeout", "AI enhancement exceeded its time budget.", 504));
           return finish(200, { ...brief, generationMode: "ai" });
         } catch (error) {
-          if (!(error instanceof MorningError)) throw error;
-          fallbackReason = error.code;
+          fallbackReason = error instanceof MorningError ? error.code : "provider_network";
+        } finally {
+          res.removeListener?.("close", cancel);
         }
       }
       stage("fallback");
-      const brief = ruleBasedBrief(evidence);
       stage("organizing");
-      return finish(200, { ...brief, generationMode: "rule_based", fallbackReason });
+      return finish(200, { ...draft, fallbackReason });
     } catch (error) {
       if (error instanceof MorningError) return finish(error.status, { code: error.code, message: error.message });
       return finish(502, { code: "unavailable", message: "The brief could not be prepared. Retry or explore a sample brief." });
