@@ -61,8 +61,8 @@ test("redirects and robots are checked before any target connection", async () =
     resolve, request: async (url) => { requests.push(url.href); return url.pathname === "/robots.txt" ? {status:404} : {status:302,location:"http://169.254.169.254/"}; },
   }), {code:"invalid_url"});
   assert.equal(requests.length,2);
-  await assert.rejects(fetchPublicWebsite(publicUrl, {resolve,request:async()=>({status:301,location:"/robots.txt"})}), {code:"website_access"});
-  await assert.rejects(waitForTimeout(() => fetchPublicWebsite(publicUrl, {timeoutMs:10,resolve,request:()=>new Promise(()=>{})})), {code:"website_timeout"});
+  await assert.rejects(fetchPublicWebsite(publicUrl, {resolve,request:async()=>({status:301,location:"/robots.txt"})}), {code:"robots_invalid"});
+  await assert.rejects(waitForTimeout(() => fetchPublicWebsite(publicUrl, {timeoutMs:10,resolve,request:()=>new Promise(()=>{})})), {code:"robots_timeout"});
 });
 
 test("extraction omits scripts and contacts and distinguishes insufficient public content", () => {
@@ -114,7 +114,7 @@ test("approvals can be changed and Markdown contains only the approved deliverab
 });
 
 test("HTTP API handles configuration, validation, provider errors and successful contextual drafts", async () => {
-  const disabled = createHandler({key:""});
+  const disabled = createHandler({key:"",rateLimit:()=>true,readWebsite:async url=>({url,html})});
   const limited = createHandler({key:"test",rateLimit:()=>false});
   const working = createHandler({key:"test-secret",rateLimit:()=>true,
     readWebsite:async url=>({url,html}), generate:async (data, {onValidate})=>{onValidate(); return validateBrief(generated(),data);}});
@@ -127,7 +127,9 @@ test("HTTP API handles configuration, validation, provider errors and successful
     const status = async path => (await fetch(origin + path)).json();
     assert.deepEqual(await status("/disabled"), { status: "unavailable" });
     assert.deepEqual(await status("/"), { status: "configured" });
-    assert.equal((await call("/disabled")).status,503);
+    const offline = await call("/disabled");
+    assert.equal(offline.status,200);
+    assert.equal((await offline.json()).generationMode,"rule_based");
     assert.equal((await call("/limited")).status,429);
     assert.equal((await call("/", "http://127.0.0.1")).status,400);
     const failure = await call("/fail");
@@ -156,7 +158,10 @@ test("HTTP API handles configuration, validation, provider errors and successful
     const failedStages = [];
     await assert.rejects(readMorningResponse(await stream("/fail"), stage => failedStages.push(stage)),/could not be prepared/);
     assert.deepEqual(failedStages,["reading"]);
-    await assert.rejects(readMorningResponse(await stream("/disabled"), () => assert.fail("Unexpected stage")),/not configured/);
+    const offlineStages = [];
+    const offlineBrief = await readMorningResponse(await stream("/disabled"), stage => offlineStages.push(stage));
+    assert.deepEqual(offlineStages, ["reading", "positioning", "preparing", "fallback", "organizing"]);
+    assert.equal(offlineBrief.fallbackReason, "configuration_unavailable");
 
   } finally { await new Promise(resolve=>server.close(resolve)); }
 });
