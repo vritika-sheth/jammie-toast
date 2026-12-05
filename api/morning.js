@@ -51,8 +51,8 @@ function createHandler(overrides = {}) {
     const { generateBrief, providerConfig } = await import("../server/generate-brief.mjs");
     const config = providerConfig(overrides.env ?? process.env, overrides.key);
     if (req.method === "GET") return reply(res, 200, { status: config.key ? "configured" : "unavailable" });
-    const [{ normalizeWebsite, fetchPublicWebsite, MorningError }, { retrieveEvidence, extractPastedEvidence }] =
-      await Promise.all([import("../server/public-site.mjs"), import("../server/evidence.mjs")]);
+    const [{ normalizeWebsite, fetchPublicWebsite, MorningError }, { retrieveEvidence, extractPastedEvidence }, { ruleBasedBrief }] =
+      await Promise.all([import("../server/public-site.mjs"), import("../server/evidence.mjs"), import("../server/rule-based-brief.mjs")]);
     if (req.method !== "POST") {
       res.setHeader("Allow", "GET, POST");
       return reply(res, 405, { code: "method", message: "Use POST to prepare a brief." });
@@ -63,20 +63,23 @@ function createHandler(overrides = {}) {
     }
     let url;
     let copy;
+    let details;
     try {
       const input = await readInput(req);
       if (input?.mode === "pasted") {
-        if (typeof input.copy !== "string" || input.copy.length > 2_500 || input.copy.trim().length < 80) {
-          throw new MorningError("invalid_copy", "Paste 80–2,500 characters of public product copy.", 400);
+        if (typeof input.copy !== "string" || input.copy.length > 2_500 || input.copy.trim().length < 50) {
+          throw new MorningError("invalid_copy", "Enter 50–2,500 characters of public business information.", 400);
         }
         copy = input.copy;
+        if (input.name != null && (typeof input.name !== "string" || input.name.length > 100) ||
+            input.benefit != null && (typeof input.benefit !== "string" || input.benefit.length > 240)) {
+          throw new MorningError("invalid_copy", "Use up to 100 characters for your business name and 240 for the main benefit.", 400);
+        }
+        details = { name: input.name, benefit: input.benefit };
       } else url = normalizeWebsite(input?.url);
     } catch (error) {
       return reply(res, 400, { code: error instanceof MorningError ? error.code : "invalid_input",
         message: error instanceof MorningError ? error.message : "Send a valid public website URL or public product copy." });
-    }
-    if (!config.key) {
-      return reply(res, 503, { code: "configuration_unavailable", message: "The AI provider is not configured for this deployment. Open an example brief while the project owner connects it." });
     }
     if (!(overrides.rateLimit ?? acceptRequest)(req)) {
       res.setHeader("Retry-After", "600");
@@ -98,7 +101,7 @@ function createHandler(overrides = {}) {
       let evidence;
       if (copy) {
         stage("positioning");
-        evidence = extractPastedEvidence(copy);
+        evidence = extractPastedEvidence(copy, details);
       } else {
         stage("reading");
         evidence = await retrieveEvidence(url.href, {
@@ -107,11 +110,23 @@ function createHandler(overrides = {}) {
         });
       }
       stage("preparing");
-      const brief = await (overrides.generate ?? generateBrief)(evidence, {
-        ...config, fetchImpl: overrides.fetchImpl,
-        onValidate: () => stage("organizing"),
-      });
-      return finish(200, brief);
+      let fallbackReason = "configuration_unavailable";
+      if (config.key) {
+        try {
+          const brief = await (overrides.generate ?? generateBrief)(evidence, {
+            ...config, fetchImpl: overrides.fetchImpl,
+            onValidate: () => stage("organizing"),
+          });
+          return finish(200, { ...brief, generationMode: "ai" });
+        } catch (error) {
+          if (!(error instanceof MorningError)) throw error;
+          fallbackReason = error.code;
+        }
+      }
+      stage("fallback");
+      const brief = ruleBasedBrief(evidence);
+      stage("organizing");
+      return finish(200, { ...brief, generationMode: "rule_based", fallbackReason });
     } catch (error) {
       if (error instanceof MorningError) return finish(error.status, { code: error.code, message: error.message });
       return finish(502, { code: "unavailable", message: "The brief could not be prepared. Retry or explore a sample brief." });

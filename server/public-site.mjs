@@ -92,12 +92,17 @@ function requestPublic(url, address, { signal, maxBytes, types }) {
         resolve({ status, location: response.headers.location });
         return;
       }
+      if (status === 204 || status === 205) {
+        response.resume();
+        resolve({ status, body: "" });
+        return;
+      }
       const type = String(response.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
       const encoding = response.headers["content-encoding"];
       if (!types.includes(type) || (encoding && encoding !== "identity") ||
           Number(response.headers["content-length"] ?? 0) > maxBytes) {
         response.destroy();
-        reject(inaccessible());
+        reject(new MorningError("website_response", "The website returned an unsupported or oversized response."));
         return;
       }
       let size = 0;
@@ -105,7 +110,7 @@ function requestPublic(url, address, { signal, maxBytes, types }) {
       response.on("data", chunk => {
         size += chunk.length;
         if (size > maxBytes) {
-          reject(inaccessible());
+          reject(new MorningError("website_response", "The website response exceeded the size limit."));
           response.destroy();
         } else parts.push(chunk);
       });
@@ -126,23 +131,34 @@ function withDeadline(promise, signal) {
   });
 }
 
+function normalizeRulePath(value) {
+  return value.replace(/%[a-f0-9]{2}|[^\x00-\x7f]/giu, token => {
+    if (!token.startsWith("%")) return encodeURIComponent(token);
+    const decoded = String.fromCharCode(Number.parseInt(token.slice(1), 16));
+    return /^[a-z0-9._~-]$/i.test(decoded) ? decoded : token.toUpperCase();
+  });
+}
+
 export function robotsAllows(text, pathname) {
   const groups = [];
   let group;
-  for (const raw of text.split(/\r?\n/)) {
+  let seenRule = false;
+  for (const raw of text.split(/\r\n|[\r\n]/)) {
     const parts = raw.split("#", 1)[0].match(/^\s*([a-z-]+)\s*:\s*(.*?)\s*$/i);
     if (!parts) continue;
     const [, key, value] = parts;
     if (key.toLowerCase() === "user-agent") {
-      if (!group || group.rules.length) { group = { agents: [], rules: [] }; groups.push(group); }
+      if (!group || seenRule) { group = { agents: [], rules: [] }; groups.push(group); seenRule = false; }
       group.agents.push(value.toLowerCase());
-    } else if (group && ["allow", "disallow"].includes(key.toLowerCase()) && value) {
-      group.rules.push({ allow: key.toLowerCase() === "allow", path: value });
+    } else if (group && ["allow", "disallow"].includes(key.toLowerCase())) {
+      seenRule = true;
+      if (value.startsWith("/")) group.rules.push({ allow: key.toLowerCase() === "allow", path: normalizeRulePath(value) });
     }
   }
-  const specific = groups.filter(group => group.agents.some(agent => agent !== "*" && agent && userAgent.toLowerCase().startsWith(agent)));
+  const specific = groups.filter(group => group.agents.some(agent => agent === userAgent.split("/")[0].toLowerCase()));
   const relevant = specific.length ? specific : groups.filter(group => group.agents.includes("*"));
   let winner;
+  pathname = normalizeRulePath(pathname);
   for (const rule of relevant.flatMap(group => group.rules)) {
     const exact = rule.path.endsWith("$");
     const pieces = (exact ? rule.path.slice(0, -1) : rule.path).split("*");
@@ -163,10 +179,41 @@ export function robotsAllows(text, pathname) {
   return winner?.allow ?? true;
 }
 
-export async function fetchPublicWebsite(input, { resolve = lookup, request = requestPublic, timeoutMs = 7000, sameOrigin, deadline } = {}) {
+const denied = new Set([401, 403, 429, 451]);
+
+async function readRobots(origin, get, signal) {
+  let target = new URL("/robots.txt", origin);
+  let policy;
+  try {
+    for (let hop = 0; hop <= 5; hop++) {
+      policy = await get(target, ["text/plain"], 512_000);
+      if (!redirectCodes.has(policy.status)) break;
+      if (hop === 5 || !policy.location) {
+        throw new MorningError("robots_invalid", "The website’s robots policy has an incomplete or excessive redirect chain.");
+      }
+      target = normalizeWebsite(policy.location, target);
+    }
+  } catch (error) {
+    if (signal.aborted) throw new MorningError("robots_timeout", "Reading the website’s robots policy timed out.", 504);
+    if (error.code === "restricted_host" || error.code === "invalid_url" || error.code === "robots_invalid") throw error;
+    if (error.code === "website_response") throw new MorningError("robots_invalid", "The website’s robots policy has an unsupported response.");
+    throw new MorningError("robots_unreachable", "The website’s robots policy could not be reached.", 503);
+  }
+  if ([204, 205, 404, 410].includes(policy.status)) return "";
+  if (denied.has(policy.status)) {
+    throw new MorningError("robots_restricted", `The website restricted access to its robots policy (HTTP ${policy.status}).`);
+  }
+  if (policy.status >= 500) {
+    throw new MorningError("robots_unreachable", `The website could not serve its robots policy (HTTP ${policy.status}).`, 503);
+  }
+  if (policy.status === 200 && typeof policy.body === "string" && !/^[\s\uFEFF]*</.test(policy.body) &&
+      !/[\u0000\uFFFD]/.test(policy.body)) return policy.body;
+  throw new MorningError("robots_invalid", "The website’s robots policy returned an unsupported response.");
+}
+
+export async function fetchPublicWebsite(input, { resolve = lookup, request = requestPublic, timeoutMs = 7000, sameOrigin, deadline, robots = new Map() } = {}) {
   let url = normalizeWebsite(input);
   const signal = deadline ?? AbortSignal.timeout(timeoutMs);
-  const robots = new Map();
   const get = async (target, types, maxBytes) => {
     const pinned = await withDeadline(resolvePublicHost(target.hostname, resolve), signal);
     return withDeadline(request(target, pinned, { signal, maxBytes, types }), signal);
@@ -174,18 +221,7 @@ export async function fetchPublicWebsite(input, { resolve = lookup, request = re
   try {
     for (let count = 0; count <= 3; count++) {
       if (sameOrigin && url.origin !== sameOrigin) throw inaccessible();
-      if (!robots.has(url.origin)) {
-        let policyUrl = new URL("/robots.txt", url);
-        let policy = await get(policyUrl, ["text/plain"], 48_000);
-        for (let hop = 0; hop < 2 && redirectCodes.has(policy.status) && policy.location; hop++) {
-          policyUrl = normalizeWebsite(policy.location, policyUrl);
-          if (sameOrigin && policyUrl.origin !== sameOrigin) throw inaccessible();
-          policy = await get(policyUrl, ["text/plain"], 48_000);
-        }
-        if (policy.status === 404 || policy.status === 410) robots.set(url.origin, "");
-        else if (policy.status === 200 && typeof policy.body === "string") robots.set(url.origin, policy.body);
-        else throw new MorningError("website_access", "The site’s access rules could not be verified. Try another website or use the sample brief.");
-      }
+      if (!robots.has(url.origin)) robots.set(url.origin, await readRobots(url.origin, get, signal));
       if (!robotsAllows(robots.get(url.origin), url.pathname)) {
         throw new MorningError("website_access", "This page disallows automated access. Try another public page or use the sample brief.");
       }
@@ -195,7 +231,7 @@ export async function fetchPublicWebsite(input, { resolve = lookup, request = re
         url = normalizeWebsite(page.location, url);
         continue;
       }
-      if ([401, 403, 429, 451].includes(page.status)) {
+      if (denied.has(page.status)) {
         throw new MorningError("website_access", "This site restricted automated access. Provide another public product page or paste public copy.");
       }
       if (page.status !== 200 || !page.body) throw inaccessible();
@@ -205,8 +241,8 @@ export async function fetchPublicWebsite(input, { resolve = lookup, request = re
       return { url: url.href, html: page.body };
     }
   } catch (error) {
-    if (signal.aborted) throw timedOut();
     if (error instanceof MorningError) throw error;
+    if (signal.aborted) throw timedOut();
     throw inaccessible();
   }
   throw inaccessible();

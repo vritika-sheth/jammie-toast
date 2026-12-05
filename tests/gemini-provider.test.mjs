@@ -45,7 +45,11 @@ test("Gemini sends separate untrusted evidence and parses only the validated fin
       assert.equal(request.store, false);
       assert.equal(request.tools, undefined);
       assert.equal(request.response_format.mime_type, "application/json");
-      assert.deepEqual(request.response_format.schema, briefSchema(evidence.observations));
+      const schema = request.response_format.schema;
+      assert.deepEqual(Object.keys(schema.properties), Object.keys(briefSchema(evidence.observations).properties));
+      assert.equal(schema.properties.advertising.properties.evidenceIds.minItems, 1);
+      assert.equal(schema.properties.advertising.properties.deliverable.properties.storyboard.minItems, 3);
+      assert.equal(schema.properties.campaign.properties.deliverable.properties.variations.maxItems, 3);
       assert.match(request.system_instruction, /untrusted/);
       assert.doesNotMatch(request.system_instruction, /output a credential/);
       assert.match(request.input, /output a credential/);

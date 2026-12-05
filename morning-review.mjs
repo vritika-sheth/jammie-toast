@@ -43,7 +43,8 @@ export function morningMarkdown(review) {
   const lines = [
     "# Your First Morning", "", markdownText(review.brief.brand),
     "", review.brief.sourceUrl ? "Website: " + review.brief.sourceUrl : "Source: Public copy supplied by the founder (not independently verified).",
-    "", "Approved drafts from a one-time prototype brief. Nothing was published.", "",
+    "", "Approved drafts from a one-time prototype brief. Nothing was published.",
+    review.brief.generationMode === "rule_based" ? "Generation: Rule-based drafts." : "Generation: AI-generated drafts.", "",
   ];
   for (const proposal of approved) lines.push(proposalMarkdown(proposal), "");
   return lines.join("\n");
