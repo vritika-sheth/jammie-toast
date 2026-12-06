@@ -144,8 +144,10 @@ test("HTTP API handles configuration, validation, provider errors and successful
     const stream = path => fetch(origin+path,{method:"POST",headers:{
       "content-type":"application/json",accept:"application/x-ndjson"},body:JSON.stringify({url:publicUrl})});
     const seen = [];
-    const brief = await readMorningResponse(await stream("/"), stage => seen.push(stage));
-    assert.deepEqual(seen, ["reading", "positioning", "preparing", "organizing"]);
+    const cachedStream = await stream("/");
+    assert.equal(cachedStream.headers.get("x-jammie-cache"), "hit");
+    const brief = await readMorningResponse(cachedStream, stage => seen.push(stage));
+    assert.deepEqual(seen, []);
     assert.equal(brief.brand,"Field Kit");
     const pasted = await fetch(origin+"/",{ method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
       mode:"pasted",copy:"Our day pack includes a removable sleeve for a laptop. Take the sleeve out before you pack for an evening walk around town.",
@@ -160,7 +162,7 @@ test("HTTP API handles configuration, validation, provider errors and successful
     assert.deepEqual(failedStages,["reading"]);
     const offlineStages = [];
     const offlineBrief = await readMorningResponse(await stream("/disabled"), stage => offlineStages.push(stage));
-    assert.deepEqual(offlineStages, ["reading", "positioning", "preparing", "fallback", "organizing"]);
+    assert.deepEqual(offlineStages, []);
     assert.equal(offlineBrief.fallbackReason, "configuration_unavailable");
 
   } finally { await new Promise(resolve=>server.close(resolve)); }

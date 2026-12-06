@@ -62,8 +62,8 @@ test("Gemini sends separate untrusted evidence and parses only the validated fin
   assert.equal(result.proposals[0].evidence[0].sourceUrl, publicUrl);
   const bad = generated();
   bad.advertising.evidenceIds = ["not-in-source"];
-  await assert.rejects(generateBrief(evidence, { key: "test", fetchImpl: async () => geminiResult(bad) }), { code: "invalid_ai_output" });
-  await assert.rejects(generateBrief(evidence, { key: "test", fetchImpl: async () => geminiResult(generated(), "incomplete") }), { code: "invalid_ai_output" });
+  await assert.rejects(generateBrief(evidence, { key: "test", maxRetries: 0, fetchImpl: async () => geminiResult(bad) }), { code: "invalid_ai_output" });
+  await assert.rejects(generateBrief(evidence, { key: "test", maxRetries: 0, fetchImpl: async () => geminiResult(generated(), "incomplete") }), { code: "invalid_ai_output" });
 });
 
 test("Gemini distinguishes missing keys, invalid keys, free-tier quota, rate limits, and model errors", async () => {
@@ -105,9 +105,13 @@ test("GET and both POST modes use server-side Gemini configuration without leaki
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   try {
     const url = "http://127.0.0.1:" + server.address().port;
-    const status = await fetch(url);
+    const status = await fetch(url + "?diagnostics=1");
     assert.equal(status.headers.get("cache-control"), "no-store");
-    assert.deepEqual(await status.json(), { status: "configured" });
+    const health = await status.json();
+    assert.equal(health.status, "configured");
+    assert.equal(health.provider, "gemini");
+    assert.equal(health.model, "custom-gemini-model");
+    assert.equal(health.serviceVersion, "review-reliability-v1");
     assert.equal(requests.length, 0);
     for (const [body, mode] of [
       [{ url: publicUrl }, "website"],

@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { businessKind } from "./evidence.mjs";
 import { MorningError } from "./public-site.mjs";
 
@@ -71,24 +72,31 @@ const invalidOutput = () => new MorningError("invalid_ai_output", "The provider 
 async function providerFailure(response, provider) {
   const error = (await response.json().catch(() => null))?.error;
   const details = Array.isArray(error?.details) ? error.details : [];
+  const header = response.headers.get("retry-after");
+  const headerMs = header == null ? 0 : /^\d+(?:\.\d+)?$/.test(header) ? Number(header) * 1000 : Math.max(0, Date.parse(header) - Date.now()) || 0;
+  const retryDelay = details.find(detail => typeof detail?.retryDelay === "string")?.retryDelay;
+  const detailMs = retryDelay && /^\d+(?:\.\d+)?s$/.test(retryDelay) ? parseFloat(retryDelay) * 1000 : 0;
+  const failure = (code, message, status) => Object.assign(new MorningError(code, message, status), {
+    providerStatus: response.status, retryAfterMs: Math.max(headerMs, detailMs),
+  });
   const keyRejected = details.some(detail => /^API_KEY_/.test(detail?.reason ?? "")) ||
     (provider === "gemini" && response.status === 400 && /api key (?:is )?(?:not valid|invalid|expired)/i.test(error?.message ?? ""));
   if (response.status === 401 || response.status === 403 || keyRejected) {
-    return new MorningError("invalid_provider_credentials", "The provider rejected the studio’s credentials or permissions. Use an example brief until the owner reconnects the service.", 503);
+    return failure("invalid_provider_credentials", "The provider rejected the studio’s credentials or permissions. Use an example brief until the owner reconnects the service.", 503);
   }
   if (response.status === 429) {
     const dailyQuota = provider === "gemini" && details.some(detail =>
       Array.isArray(detail?.violations) && detail.violations.some(violation =>
-        /per.?day|daily/i.test(violation?.quotaId ?? "") || /per.?day|daily/i.test(violation?.quotaMetric ?? "")));
+        String(violation?.quotaValue) === "0" || /per.?day|daily/i.test(violation?.quotaId ?? "") || /per.?day|daily/i.test(violation?.quotaMetric ?? "")));
     if (dailyQuota || ["insufficient_quota", "billing_hard_limit_reached"].includes(error?.code) || error?.type === "insufficient_quota") {
-      return new MorningError("provider_credits", "The studio has reached its provider quota or spending limit. Use an example brief until quota resets or the owner updates the provider plan.", 503);
+      return failure("provider_credits", "The studio has reached its provider quota or spending limit. Use an example brief until quota resets or the owner updates the provider plan.", 503);
     }
-    return new MorningError("provider_rate_limit", "The AI provider rejected the request due to a rate or quota limit. Try again later or open an example.", 429);
+    return failure("provider_rate_limit", "The AI provider rejected the request due to a rate or quota limit. Try again later or open an example.", 429);
   }
   if (response.status === 400 || response.status === 404) {
-    return new MorningError("provider_configuration", "The selected AI model or request configuration is unavailable. Use an example while the owner checks the integration.", 503);
+    return failure("provider_configuration", "The selected AI model or request configuration is unavailable. Use an example while the owner checks the integration.", 503);
   }
-  return new MorningError("provider_network", "The AI provider could not be reached. Try again or open an example brief.", 502);
+  return failure("provider_network", "The AI provider could not be reached. Try again or open an example brief.", 502);
 }
 
 const citation = (item, evidence) => ({ label: item.label, text: item.text, sourceUrl: item.sourceUrl ?? evidence.sourceUrl });
@@ -196,13 +204,24 @@ async function requestOpenAI({ fetchImpl, key, model, schema, input, signal }) {
 export async function generateBrief(evidence, {
   provider = "gemini", key, model = provider === "openai" ? openAIDefault : geminiDefault,
   fetchImpl = fetch, timeoutMs = 16_000, signal = AbortSignal.timeout(timeoutMs), onValidate,
+  maxRetries = 2, maxRetryWaitMs = 1500, onRetry,
 } = {}) {
   if (!key) throw new MorningError("configuration_unavailable", "Personalized briefs are unavailable because the recommendation provider is not configured. Explore a sample brief instead.", 503);
   try {
     const schema = briefSchema(evidence.observations);
     const input = JSON.stringify({ business_type_hint: businessKind(evidence), untrusted_public_website_observations: { brand: evidence.brand, observations: evidence.observations } });
     const request = provider === "openai" ? requestOpenAI : requestGemini;
-    const text = await request({ fetchImpl, key, model, schema, input, signal });
+    let text;
+    for (let attempt = 0; ; attempt++) {
+      try { text = await request({ fetchImpl, key, model, schema, input, signal }); break; }
+      catch (error) {
+        const temporary = error.code === "provider_rate_limit" || [502, 503, 504].includes(error.providerStatus);
+        const waitMs = Math.max(250 * 2 ** attempt, error.retryAfterMs ?? 0);
+        if (!temporary || attempt >= maxRetries || waitMs > maxRetryWaitMs || signal.aborted) throw error;
+        onRetry?.({ attempt: attempt + 1, waitMs, httpStatus: error.providerStatus });
+        await delay(waitMs, undefined, { signal });
+      }
+    }
     if (typeof text !== "string" || !text.trim() || text.length > 26_000) throw invalidOutput();
     onValidate?.();
     let output;
