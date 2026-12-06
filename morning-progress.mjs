@@ -48,7 +48,7 @@ export async function readMorningResponse(response, onStage, onDraft = () => {})
 }
 
 
-export function morningRequest(payload, { signal, onStage, onDraft = () => {}, fetchImpl = fetch, timeoutMs = 24_000 }) {
+export function morningRequest(payload, { signal, onStage, onDraft = () => {}, fetchImpl = fetch, timeoutMs = 29_000 }) {
   const deadline = AbortSignal.timeout(timeoutMs);
   const requestSignal = AbortSignal.any([signal, deadline]);
   let draft;

@@ -326,7 +326,7 @@ export async function fetchRenderedPublicWebsite(input, { deadline = AbortSignal
   const address = await withDeadline(resolvePublicHost(url.hostname), deadline);
   const page = await withDeadline(requestPublic(url, address, {
     signal: deadline, maxBytes: 1_200_000, types: ["text/html", "text/plain"], binary: false,
-    headers: { "X-Return-Format": "html", "X-Timeout": "4" },
+    headers: { "X-Return-Format": "html", "X-Timeout": "10" },
   }), deadline);
   if (page.status !== 200 || !page.body || hasOptOut(page.robots, aiOptOut) ||
       !/<(?:html|body|main|h1|p)\b/i.test(page.body)) throw inaccessible();

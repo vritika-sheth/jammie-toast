@@ -42,3 +42,16 @@ test("renders a JavaScript storefront before rejecting its loading shell", async
   assert.ok(evidence.observations.some(item => item.text.includes("printed shirts")));
   assert.equal(evidence.sourceUrl, url);
 });
+test("a stalled category cannot delay an already usable business profile", async () => {
+  const result = await retrieveEvidence("https://brand.com/", {
+    readWebsite: async url => {
+      if (url === "https://brand.com/") return blocked();
+      await new Promise(resolve => setTimeout(resolve, 60));
+      return blocked();
+    },
+    readProfile: async () => ({url:"https://brand.com/llms.txt",
+      text:"# Bright Cafe\n> Bright Cafe serves freshly roasted coffee and seasonal breakfast dishes throughout the morning."}),
+    deadline: AbortSignal.timeout(25),
+  });
+  assert.equal(result.brand, "Bright Cafe");
+});
