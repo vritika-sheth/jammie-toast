@@ -3,7 +3,7 @@ const { createReadStream } = require("node:fs");
 const { basename, extname, resolve } = require("node:path");
 const morning = require("../api/morning.js");
 
-const publicTypes = { ".html": "text/html", ".css": "text/css", ".mjs": "text/javascript", ".svg": "image/svg+xml", ".jpg": "image/jpeg" };
+const publicTypes = { ".html": "text/html", ".css": "text/css", ".mjs": "text/javascript", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".webp": "image/webp" };
 const root = resolve(__dirname, "..");
 const server = createServer((req, res) => {
   const path = new URL(req.url, "http://localhost").pathname;

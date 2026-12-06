@@ -303,3 +303,24 @@
   .morning-first-move{background:white;color:black;border-color:#ddd}
   .studio-zoom{display:none}
 }
+
+/* First Morning studio edition */
+:root{--cream:#f5f5ef;--card:#fffefa;--ink:#11110f;--red:#a31353;--deep:#821043;--line:#c9c9be;--muted:#50504a}
+.top{background:#101010;color:white;border:0;box-shadow:0 3px 0 #caff18}
+.top .wordmark,.top .room-name,.top #main-nav a,.top .menu-toggle{color:#fff}
+.top #main-nav .nav-jammie{background:#caff18;color:#111}
+.editorial-hero{background:#fafaf4;color:#111;border:2px solid #111;box-shadow:0 7px 0 #111;overflow:hidden}
+.editorial-entry h1{font-weight:900;letter-spacing:-.077em}
+.editorial-entry h1 em{background:linear-gradient(transparent 76%,#caff18 76%);color:#151510}
+.hero-kicker{display:inline-block;background:#ffa2d6;color:#111;border:1px solid;border-radius:100px;padding:6px 12px;transform:rotate(-2deg)}
+.editorial-entry .hero-description,.editorial-entry>.text-button,.editorial-entry>.text-button:hover{color:#171714}
+.editorial-entry .morning-form{background:white;border:1.5px solid #141414;box-shadow:4px 4px #141414}
+.editorial-entry .morning-form .primary,.primary{background:#caff18;color:#111;border:1px solid #111;box-shadow:2px 3px #111}
+.hero-visual{overflow:visible;background:#ffa2d6;border:2px solid #111;box-shadow:7px 8px #111;transform:rotate(var(--lean,3deg));transition:transform .2s}
+.hero-visual .hero-art-frame{overflow:hidden;border-radius:12px}
+.hero-visual .studio-toy{position:absolute;pointer-events:none;width:32%;height:auto;object-fit:contain;filter:drop-shadow(3px 8px 4px #19191922)}
+.toy-pet{right:-10%;top:-15%;rotate:14deg}.toy-cd{top:2%;left:-17%;rotate:-14deg}.toy-star{bottom:-12%;right:-6%}
+.editorial-how{border-top:4px solid #111}.editorial-step::marker{color:#a31353}
+.editorial-example{border-block:2px solid #111;padding-block:32px}
+@media(max-width:720px){.top #main-nav{background:#111}.hero-visual{margin-block:35px}.hero-visual .studio-toy{width:25%}}
+@media(prefers-reduced-motion:reduce){.hero-visual{transition:none}}
