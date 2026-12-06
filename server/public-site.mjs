@@ -105,14 +105,14 @@ export function decodePublicBody(buffer, encoding, maxBytes) {
   catch { throw badResponse(); }
 }
 
-function requestPublic(url, address, { signal, maxBytes, types, binary }) {
+function requestPublic(url, address, { signal, maxBytes, types, binary, headers = {} }) {
   return new Promise((resolve, reject) => {
     const transport = url.protocol === "https:" ? https : http;
     const request = transport.request(url, {
       agent: false,
       lookup: pinnedLookup(url.hostname, address),
       signal,
-      headers: { "User-Agent": userAgent, Accept: types.join(", "), "Accept-Encoding": "gzip, br, deflate" },
+      headers: { "User-Agent": userAgent, Accept: types.join(", "), "Accept-Encoding": "gzip, br, deflate", ...headers },
     }, response => {
       const status = response.statusCode ?? 0;
       if (redirectCodes.has(status) || status < 200 || status >= 300) {
@@ -315,4 +315,20 @@ export async function fetchPublicProfile(input, { deadline = AbortSignal.timeout
   if (page.status !== 200 || !page.body || hasOptOut(page.robots, aiOptOut) ||
       !/^#\s+\S/m.test(page.body) || /<html|access denied|just a moment/i.test(page.body.slice(0,300))) throw inaccessible();
   return { url: url.href, text: page.body };
+}
+
+
+// Render a readable HTML shell only after its public page passed the direct reader.
+export async function fetchRenderedPublicWebsite(input, { deadline = AbortSignal.timeout(5000) } = {}) {
+  const source = normalizeWebsite(input);
+  await withDeadline(resolvePublicHost(source.hostname), deadline);
+  const url = new URL("https://r.jina.ai/" + source.href);
+  const address = await withDeadline(resolvePublicHost(url.hostname), deadline);
+  const page = await withDeadline(requestPublic(url, address, {
+    signal: deadline, maxBytes: 1_200_000, types: ["text/html", "text/plain"], binary: false,
+    headers: { "X-Return-Format": "html", "X-Timeout": "4" },
+  }), deadline);
+  if (page.status !== 200 || !page.body || hasOptOut(page.robots, aiOptOut) ||
+      !/<(?:html|body|main|h1|p)\b/i.test(page.body)) throw inaccessible();
+  return { url: source.href, html: page.body, omitImages: true };
 }

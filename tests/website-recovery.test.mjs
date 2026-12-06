@@ -30,3 +30,15 @@ test("preserves an explicit AI use opt out", async () => {
     readProfile: () => {throw new Error("Must not request fallback");},
   }), /does not permit/);
 });
+test("renders a JavaScript storefront before rejecting its loading shell", async () => {
+  const url = "https://store.com/";
+  const evidence = await retrieveEvidence(url, {
+    readWebsite: async () => ({ url, html: "<title>Store</title><main><p>Loading...</p></main>" }),
+    renderWebsite: async source => {
+      assert.equal(source, url);
+      return {url, html:"<title>Snitch</title><main><h1>Shirts for men</h1><p>Explore our range of printed shirts, casual trousers and everyday menswear. Choose your size and discover new seasonal collections.</p></main>"};
+    },
+  });
+  assert.ok(evidence.observations.some(item => item.text.includes("printed shirts")));
+  assert.equal(evidence.sourceUrl, url);
+});

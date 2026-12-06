@@ -1,5 +1,5 @@
 import { parse } from "parse5";
-import { MorningError, fetchPublicProfile, fetchPublicWebsite, fetchPublicImage, imageOptOuts, normalizeImage, normalizeWebsite, withDeadline } from "./public-site.mjs";
+import { MorningError, fetchPublicProfile, fetchRenderedPublicWebsite, fetchPublicWebsite, fetchPublicImage, imageOptOuts, normalizeImage, normalizeWebsite, withDeadline } from "./public-site.mjs";
 
 const attr = (node, name) => node.attrs?.find(item => item.name === name)?.value ?? "";
 const excluded = new Set(["script", "style", "noscript", "template", "svg", "form", "nav", "footer", "aside", "dialog", "iframe"]);
@@ -362,7 +362,7 @@ function includeDetail(home, detail) {
   return { ...home, observations };
 }
 
-export async function retrieveEvidence(url, { readWebsite = fetchPublicWebsite, readImage = fetchPublicImage, readProfile = fetchPublicProfile,
+export async function retrieveEvidence(url, { readWebsite = fetchPublicWebsite, readImage = fetchPublicImage, readProfile = fetchPublicProfile, renderWebsite = fetchRenderedPublicWebsite,
   onExtract, enrichmentMs = 2800, mediaMs = 1500, deadline = AbortSignal.timeout(8_000) } = {}) {
   const robots = new Map();
   const read = (target, signal, sameOrigin) => withDeadline(
@@ -397,12 +397,18 @@ export async function retrieveEvidence(url, { readWebsite = fetchPublicWebsite, 
     } else throw originalError;
   }
   onExtract?.();
-  const document = parse(page.html);
+  let document = parse(page.html);
   let home, insufficient;
   try { home = extractEvidence(page, document); }
   catch (error) {
     if (error.code !== "insufficient_content") throw error;
     insufficient = error;
+    try {
+      const rendered = await withDeadline(Promise.resolve().then(() => renderWebsite(page.url, { deadline })), deadline);
+      const renderedDocument = parse(rendered.html);
+      home = extractEvidence(rendered, renderedDocument);
+      document = renderedDocument;
+    } catch { /* Keep discovering public pages if rendering is unavailable or still sparse. */ }
   }
   const homepage = new URL(page.url);
   const pages = home ? [home] : [];
