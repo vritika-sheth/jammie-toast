@@ -377,7 +377,7 @@ export async function retrieveEvidence(url, { readWebsite = fetchPublicWebsite, 
     const candidates = ["about", "about-us", "products", "shop", "fashion"].map(path =>
       new URL(target.pathname.replace(/\/?$/, "/") + path + "/", target.origin).href);
     const attempts = await Promise.allSettled([
-      readProfile(target.href, { deadline }).then(profile => ({ profile })),
+      Promise.resolve().then(() => readProfile(target.href, { deadline })).then(profile => ({ profile })),
       ...candidates.map(candidate => read(candidate, deadline, target.origin).then(result => {
         extractEvidence(result);
         return result;
