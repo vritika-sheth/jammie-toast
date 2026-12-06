@@ -403,7 +403,7 @@ export async function retrieveEvidence(url, { readWebsite = fetchPublicWebsite, 
   }
   onExtract?.();
   let document = parse(page.html);
-  let home, insufficient;
+  let home, insufficient, renderError;
   try { home = extractEvidence(page, document); }
   catch (error) {
     if (error.code !== "insufficient_content") throw error;
@@ -413,7 +413,10 @@ export async function retrieveEvidence(url, { readWebsite = fetchPublicWebsite, 
       const renderedDocument = parse(rendered.html);
       home = extractEvidence(rendered, renderedDocument);
       document = renderedDocument;
-    } catch { /* Keep discovering public pages if rendering is unavailable or still sparse. */ }
+    } catch (error) {
+      if (error.code === "website_access") throw error;
+      renderError = error;
+    }
   }
   const homepage = new URL(page.url);
   const pages = home ? [home] : [];
@@ -440,6 +443,7 @@ export async function retrieveEvidence(url, { readWebsite = fetchPublicWebsite, 
   }
   if (!pages.length) {
     if (deadline.aborted) throw new MorningError("website_timeout", "Reading the website took too long. Try another public page or paste public copy.", 504);
+    if (renderError instanceof MorningError && renderError.code !== "insufficient_content") throw renderError;
     throw insufficient;
   }
   const mediaDeadline = AbortSignal.any([deadline, AbortSignal.timeout(mediaMs)]);

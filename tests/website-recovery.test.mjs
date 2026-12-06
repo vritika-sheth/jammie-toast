@@ -55,3 +55,31 @@ test("a stalled category cannot delay an already usable business profile", async
   });
   assert.equal(result.brand, "Bright Cafe");
 });
+
+test("reports browser reader rate limits instead of claiming the site has too little content", async () => {
+  await assert.rejects(retrieveEvidence("https://store.com/", {
+    readWebsite: async url => ({url, html:"<title>Store</title><p>Loading...</p>"}),
+    renderWebsite: () => {throw new MorningError("website_reader_busy", "The browser reader is busy.", 503);},
+  }), {code:"website_reader_busy"});
+});
+
+test("requests rendered HTML with the documented browser headers and keeps credentials server-side", async () => {
+  const { fetchRenderedPublicWebsite } = await import("../server/public-site.mjs");
+  const html = "<html><main><h1>Everyday shirts</h1><p>Shop our seasonal menswear collection, with new printed shirts and comfortable everyday trousers.</p></main></html>";
+  const page = await fetchRenderedPublicWebsite("https://store.com/", {
+    resolve: async () => [{family:4,address:"93.184.216.34"}],
+    apiKey: "test-only-key",
+    request: async (url, address, options) => {
+      assert.equal(url.href, "https://r.jina.ai/https://store.com/");
+      assert.equal(options.headers["X-Respond-With"], "html");
+      assert.equal(options.headers["X-Engine"], "browser");
+      assert.equal(options.headers["X-No-Cache"], "true");
+      assert.equal(options.headers.Authorization, "Bearer test-only-key");
+      assert.ok(options.headers["X-Wait-For-Selector"]);
+      return {status:200,body:html};
+    },
+  });
+  assert.equal(page.html, html);
+  assert.equal(page.url, "https://store.com/");
+  assert.ok(!JSON.stringify(page).includes("test-only-key"));
+});

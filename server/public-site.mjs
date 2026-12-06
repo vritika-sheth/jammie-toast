@@ -319,16 +319,36 @@ export async function fetchPublicProfile(input, { deadline = AbortSignal.timeout
 
 
 // Render a readable HTML shell only after its public page passed the direct reader.
-export async function fetchRenderedPublicWebsite(input, { deadline = AbortSignal.timeout(5000) } = {}) {
+export async function fetchRenderedPublicWebsite(input, {
+  deadline = AbortSignal.timeout(11_000), resolve = lookup, request = requestPublic,
+  apiKey = process.env.JINA_API_KEY,
+} = {}) {
   const source = normalizeWebsite(input);
-  await withDeadline(resolvePublicHost(source.hostname), deadline);
+  await withDeadline(resolvePublicHost(source.hostname, resolve), deadline);
   const url = new URL("https://r.jina.ai/" + source.href);
-  const address = await withDeadline(resolvePublicHost(url.hostname), deadline);
-  const page = await withDeadline(requestPublic(url, address, {
-    signal: deadline, maxBytes: 1_200_000, types: ["text/html", "text/plain"], binary: false,
-    headers: { "X-Return-Format": "html", "X-Timeout": "10" },
+  const address = await withDeadline(resolvePublicHost(url.hostname, resolve), deadline);
+  const page = await withDeadline(request(url, address, {
+    signal: deadline, maxBytes: 3_000_000, types: ["text/html", "text/plain"], binary: false,
+    headers: {
+      "X-Respond-With": "html",
+      "X-Engine": "browser",
+      "X-Respond-Timing": "mutation-idle",
+      "X-Wait-For-Selector": "h1, h2, [itemtype*=Product]",
+      "X-No-Cache": "true",
+      "X-Robots-Txt": "JammieMorning",
+      "X-Timeout": "8",
+      ...(apiKey && { Authorization: "Bearer " + apiKey }),
+    },
   }), deadline);
+  if (page.status === 429) {
+    throw new MorningError("website_reader_busy", "The browser reader is busy. Please retry shortly.", 503);
+  }
+  if ([401, 402, 403].includes(page.status)) {
+    throw new MorningError("website_reader_unavailable", "The browser reader could not access this page. Try a public product or collection page.", 503);
+  }
   if (page.status !== 200 || !page.body || hasOptOut(page.robots, aiOptOut) ||
-      !/<(?:html|body|main|h1|p)\b/i.test(page.body)) throw inaccessible();
+      !/<(?:html|body|main|h1|p)\b/i.test(page.body)) {
+    throw new MorningError("website_reader_unavailable", "The browser reader could not load the website content. Please retry or try a public product page.", 503);
+  }
   return { url: source.href, html: page.body, omitImages: true };
 }

@@ -11,7 +11,7 @@ export function createMorningRoom({ element, group, button, heading, mount, comp
   let pasted = "";
   let businessName = "";
   let benefit = "";
-  const websiteErrors = new Set(["website_access", "website_timeout", "website_unavailable", "website_response", "restricted_host", "insufficient_content"]);
+  const websiteErrors = new Set(["website_access", "website_timeout", "website_unavailable", "website_response", "restricted_host", "insufficient_content", "website_reader_busy", "website_reader_unavailable"]);
   const siteProblem = code => websiteErrors.has(code) || code?.startsWith("robots_");
   let run;
   let pending;
@@ -81,7 +81,9 @@ export function createMorningRoom({ element, group, button, heading, mount, comp
     const prevented = problem?.code === "website_access" || problem?.code === "robots_restricted";
     if (blockedSite) showProblem(prevented
       ? "This site limits automated reading. Paste public details about one product, collection or service to build a brief."
-      : "This page has too little detail for a useful brief. Try a product, collection or booking page, or paste the public details.");
+      : problem.code === "insufficient_content"
+        ? "This page has too little detail for a useful brief. Try a product, collection or booking page, or paste the public details."
+        : problem.message);
     else if (problem) showProblem(problem.message);
 
     if (blockedSite) {
