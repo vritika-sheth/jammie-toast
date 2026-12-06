@@ -19,6 +19,17 @@ export function buildEditorialLanding({ element, group, heading, button, form, c
     group("hero-art-copy", element("p", "Example ad", "mono"), element("strong", "Take the long way home.")),
   );
 
+  for (const name of ["pet", "cd", "star"]) {
+    const toy = element("img", undefined, "studio-toy toy-" + name);
+    Object.assign(toy, {src: "./studio-" + name + ".webp", alt: "", draggable: false});
+    visual.append(toy);
+  }
+  visual.addEventListener("pointermove", event => {
+    if (event.pointerType !== "mouse" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const box = visual.getBoundingClientRect();
+    visual.style.setProperty("--lean", ((event.clientX - box.left) / box.width * 6 - 3) + "deg");
+  });
+  visual.addEventListener("pointerleave", () => visual.style.removeProperty("--lean"));
   const how = element("section", undefined, "editorial-how");
   how.id = "how-it-works";
   const howTitle = element("h2", "How it works");
