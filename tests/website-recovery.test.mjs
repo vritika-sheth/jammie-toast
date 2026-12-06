@@ -30,3 +30,56 @@ test("preserves an explicit AI use opt out", async () => {
     readProfile: () => {throw new Error("Must not request fallback");},
   }), /does not permit/);
 });
+test("renders a JavaScript storefront before rejecting its loading shell", async () => {
+  const url = "https://store.com/";
+  const evidence = await retrieveEvidence(url, {
+    readWebsite: async () => ({ url, html: "<title>Store</title><main><p>Loading...</p></main>" }),
+    renderWebsite: async source => {
+      assert.equal(source, url);
+      return {url, html:"<title>Snitch</title><main><h1>Shirts for men</h1><p>Explore our range of printed shirts, casual trousers and everyday menswear. Choose your size and discover new seasonal collections.</p></main>"};
+    },
+  });
+  assert.ok(evidence.observations.some(item => item.text.includes("printed shirts")));
+  assert.equal(evidence.sourceUrl, url);
+});
+test("a stalled category cannot delay an already usable business profile", async () => {
+  const result = await retrieveEvidence("https://brand.com/", {
+    readWebsite: async url => {
+      if (url === "https://brand.com/") return blocked();
+      await new Promise(resolve => setTimeout(resolve, 60));
+      return blocked();
+    },
+    readProfile: async () => ({url:"https://brand.com/llms.txt",
+      text:"# Bright Cafe\n> Bright Cafe serves freshly roasted coffee and seasonal breakfast dishes throughout the morning."}),
+    deadline: AbortSignal.timeout(25),
+  });
+  assert.equal(result.brand, "Bright Cafe");
+});
+
+test("reports browser reader rate limits instead of claiming the site has too little content", async () => {
+  await assert.rejects(retrieveEvidence("https://store.com/", {
+    readWebsite: async url => ({url, html:"<title>Store</title><p>Loading...</p>"}),
+    renderWebsite: () => {throw new MorningError("website_reader_busy", "The browser reader is busy.", 503);},
+  }), {code:"website_reader_busy"});
+});
+
+test("requests rendered HTML with the documented browser headers and keeps credentials server-side", async () => {
+  const { fetchRenderedPublicWebsite } = await import("../server/public-site.mjs");
+  const html = "<html><main><h1>Everyday shirts</h1><p>Shop our seasonal menswear collection, with new printed shirts and comfortable everyday trousers.</p></main></html>";
+  const page = await fetchRenderedPublicWebsite("https://store.com/", {
+    resolve: async () => [{family:4,address:"93.184.216.34"}],
+    apiKey: "test-only-key",
+    request: async (url, address, options) => {
+      assert.equal(url.href, "https://r.jina.ai/https://store.com/");
+      assert.equal(options.headers["X-Respond-With"], "html");
+      assert.equal(options.headers["X-Engine"], "browser");
+      assert.equal(options.headers["X-No-Cache"], "true");
+      assert.equal(options.headers.Authorization, "Bearer test-only-key");
+      assert.ok(options.headers["X-Wait-For-Selector"]);
+      return {status:200,body:html};
+    },
+  });
+  assert.equal(page.html, html);
+  assert.equal(page.url, "https://store.com/");
+  assert.ok(!JSON.stringify(page).includes("test-only-key"));
+});
