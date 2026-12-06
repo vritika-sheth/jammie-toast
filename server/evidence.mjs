@@ -24,7 +24,8 @@ function textOf(node) {
   let text = "";
   for (const child of walk(node, skipContent)) {
     if (child.nodeName === "#text") text += child.value;
-    if (child.tagName === "br") text += " ";
+    if (/^(br|p|li|h[1-6])$/.test(child.tagName) || child.tagName === "span" &&
+        /(?:^|\s)(?:reveal|split)-lines(?:\s|$)/.test(attr(child.parentNode, "class"))) text += " ";
     if (text.length >= 1000) break;
   }
   return compact(text);
@@ -46,6 +47,7 @@ function structuredMetadata(elements) {
     .map(value => value.split("/").at(-1));
   return {
     product: entries.find(item => type(item).includes("Product")) ?? {},
+    openingImage: entries.find(item => type(item).includes("ImageObject"))?.contentUrl,
     business: entries.find(item => type(item).some(value =>
       /^(Organization|Corporation|LocalBusiness|Restaurant|FoodEstablishment|Store|ClothingStore|HealthAndBeautyBusiness|Service|SoftwareApplication|WebApplication|Bakery|CafeOrCoffeeShop)$/.test(value))) ?? {},
   };
@@ -85,7 +87,10 @@ function isAction(node) {
 }
 
 function heroFrom(content, url) {
-  const heading = content.find(node => node.tagName === "h1" && safeObservation(textOf(node)));
+  const firstSection = content.find(node => ["section", "article"].includes(node.tagName));
+  const firstSectionContent = firstSection ? [...walk(firstSection, skipContent)].slice(0, 65) : [];
+  const heading = content.find(node => node.tagName === "h1" && safeObservation(textOf(node))) ??
+    firstSectionContent.find(node => node.tagName === "h2" && safeObservation(textOf(node)));
   let region = heading?.parentNode;
   if (heading) {
     while (region && !["section", "article", "main", "body"].includes(region.tagName)) region = region.parentNode;
@@ -114,44 +119,51 @@ function heroFrom(content, url) {
   return {
     copy: { ...(headline && { headline }), ...(copy && { copy }), ...(action && { cta: action }), sourceUrl: url },
     link: actionNode && attr(actionNode, "href"),
-    media: (inSection ? heroContent.slice(0, 65) : nearby).filter(node => node.tagName === "img" || node.tagName === "video"),
+    media: (inSection ? heroContent : content).slice(0, 65).filter(node => node.tagName === "img" || node.tagName === "video"),
   };
 }
 
-function publishedImages({ metas, hero, product, url }) {
+function publishedImages({ metas, hero, product, openingImage, url }) {
   const candidates = [];
-  const productPage = /\/products?\/[^/]+\/?$/i.test(new URL(url).pathname);
+  const productPage = /\/(?:products?\/[^/]+|p\/[^/]+\/[^/]+)\/?$/i.test(new URL(url).pathname);
   const offerName = productPage ? (product.name || hero?.copy?.headline) : null;
   const seen = new Set();
-  function add(raw, alt, label, sameSite = false) {
-    if (typeof raw !== "string" || candidates.length >= 4) return;
+  function add(raw, alt, label, name = offerName) {
+    if (typeof raw !== "string" || !raw.trim() || candidates.length >= 4) return;
     try {
       const target = normalizeImage(raw, url);
-      if (sameSite && target.origin !== new URL(url).origin) return;
-      if (!/\.(jpe?g|png|webp)$/i.test(target.pathname) || /(?:icon|pixel|spacer|logo)\b/i.test(target.pathname)) return;
+      const filename = target.pathname.split("/").at(-1);
+      if (!filename || /(?:favicon|\/icons?\/|\/logos?\/)/i.test(target.pathname) || /(?:icon|pixel|spacer|logo|placeholder)\b/i.test(filename) ||
+          (/\.[a-z0-9]{2,5}$/i.test(filename) && !/\.(jpe?g|png|webp)$/i.test(filename))) return;
       const key = target.origin + target.pathname;
       if (seen.has(key)) return;
       seen.add(key);
       candidates.push({ url: target.href, alt: typeof alt === "string" ? safeObservation(alt) || "" : "", label,
-        sourceUrl: url, ...(typeof offerName === "string" && { offerName: safeObservation(offerName) }) });
+        sourceUrl: url, ...(typeof name === "string" && { offerName: safeObservation(name) }) });
     } catch { /* An invalid URL is never requested. */ }
   }
   for (const node of hero?.media ?? []) {
     const alt = attr(node, "alt");
     if (/\b(icon|logo|arrow)\b/i.test(alt)) continue;
-    const size = attr(node, "srcset").split(",").map(item => item.trim().match(/^(\S+)\s+(\d+)w$/))
-      .filter(item => item && Number(item[2]) >= 320 && Number(item[2]) <= 900).sort((a, b) => Number(b[2]) - Number(a[2]))[0];
-    add(size?.[1] || attr(node, "poster") || attr(node, "src") || attr(node, "data-src"), alt, "Image from page opening", true);
+    const sources = node.parentNode?.tagName === "picture"
+      ? [node, ...node.parentNode.childNodes.filter(child => child.tagName === "source")] : [node];
+    const sets = sources.map(source => (attr(source, "srcset") || attr(source, "data-srcset")).trim()).filter(Boolean);
+    const widths = sets.flatMap(set => [...set.matchAll(/(?:^|,\s*)(\S+)\s+(\d+)w(?=\s*(?:,|$))/g)])
+      .filter(item => Number(item[2]) >= 320)
+      .sort((a, b) => Math.abs(Number(a[2]) - 720) - Math.abs(Number(b[2]) - 720));
+    const fallback = attr(node, "poster") || attr(node, "data-src") || attr(node, "src") || sets.find(set => !/\s/.test(set))?.split(/,(?=(?:https?:)?\/\/|\/[^/])/i)[0];
+    for (const source of [widths[0]?.[1], fallback]) add(source, alt, "Image from page opening");
     if (candidates.length) break;
   }
+  for (const item of [product.image].flat().slice(0, 2)) {
+    add(typeof item === "string" ? item : item?.contentUrl ?? item?.url, product.name, "Product preview image", product.name);
+  }
+  for (const item of [openingImage].flat().slice(0, 2)) add(item, "", "Published editorial image");
   const imageAlt = metas.find(node => attr(node, "property") === "og:image:alt");
   const fallback = metas.filter(node => /^(og:image(?::secure_url)?|twitter:image)$/i.test(attr(node, "property") || attr(node, "name")));
   for (const node of fallback.sort((a, b) => Number(attr(b, "property") === "og:image:secure_url") - Number(attr(a, "property") === "og:image:secure_url"))) {
     add(attr(node, "content"), imageAlt && attr(imageAlt, "content"), product.name || productPage ? "Product preview image" : "Site preview image");
     if (candidates.length >= 2) break;
-  }
-  for (const item of [product.image].flat().slice(0, 2)) {
-    add(typeof item === "string" ? item : item?.contentUrl ?? item?.url, product.name, "Product preview image");
   }
   return candidates;
 }
@@ -208,10 +220,10 @@ export function extractEvidence({ html, url, omitImages }, document = parse(html
     seen.add(value.toLowerCase());
     observations.push({ id: `E${observations.length + 1}`, label, text: value, sourceUrl: url });
   };
-  const { product, business } = structuredMetadata(elements);
+  const { product, business, openingImage } = structuredMetadata(elements);
   const imagesAllowed = !omitImages && !metas.some(node => /^(robots|jammie(?:morning)?)$/i.test(attr(node, "name")) &&
     attr(node, "content").toLowerCase().split(/[\s,;]+/).some(word => imageOptOuts.includes(word)));
-  const imageCandidates = imagesAllowed ? publishedImages({ metas, hero: opening, product, url }) : [];
+  const imageCandidates = imagesAllowed ? publishedImages({ metas, hero: opening, product, openingImage, url }) : [];
   const homepageProduct = imagesAllowed ? productImageOnPage(content, url) : null;
   add("Public product name", product.name || homepageProduct?.offerName);
   if (!product.name && /\/products?\/[^/]+\/?$/i.test(new URL(url).pathname)) {
@@ -256,7 +268,8 @@ export function extractEvidence({ html, url, omitImages }, document = parse(html
   }
   const substantial = observations.filter(item =>
     ["Visible copy", "Page description", "Visible heading", "Public product name", "Public product description", "Public business description", "Visible feature"].includes(item.label));
-  if ((!substantial.some(item => /description|copy/.test(item.label) && item.text.length >= 100) && substantial.length < 2) || substantial.reduce((size, item) => size + item.text.length, 0) < 65) {
+  if (substantial.every(item => item.label === "Page description") ||
+      (!substantial.some(item => /description|copy/.test(item.label) && item.text.length >= 100) && substantial.length < 2) || substantial.reduce((size, item) => size + item.text.length, 0) < 65) {
     throw new MorningError("insufficient_content", "There isn’t enough readable public copy to prepare a grounded brief. Try another product page or use sample mode.");
   }
   const candidate = brand || business.name || (typeof product.brand === "string" ? product.brand : product.brand?.name) || title.split(/\s[|–—-]\s/)[0];
@@ -287,20 +300,28 @@ function priority(pathname) {
 }
 
 function pageKind(url) {
-  if (/\/(?:products?|services?|solutions?|features)\/[^/]+\/?$/i.test(url.pathname)) return "offer";
-  if (/(?:gift-guide|subscribe|subscription|memberships?|pricing|menu|how-it-works)\/?$/i.test(url.pathname)) return "action";
+  if (/\/(?:products?\/[^/]+|p\/[^/]+\/[^/]+|(?:services?|solutions?|features)\/[^/]+)\/?$/i.test(url.pathname)) return "offer";
+  if (/\/(?:gift-guide|subscribe|subscription|memberships?|pricing|menu|how-it-works|boutiques?|store-?locator|book(?:-an?)?-appointment)\/?$/i.test(url.pathname)) return "action";
   return "other";
 }
 
+const localeIndex = /^\/[a-z]{2}(?:[-_][a-z]{2})?\/$/i;
+
 function relatedPages(document, homepage) {
   const candidates = new Map();
-  const primaryLink = heroFrom(contentOf(document), homepage.href)?.link;
+  const content = contentOf(document);
+  const mainLinks = new Set(content.filter(node => node.tagName === "a"));
+  const locale = localeIndex.test(homepage.pathname) ? homepage.pathname : "";
+  const eligible = target => target.origin === homepage.origin && target.pathname !== homepage.pathname &&
+    (!locale || target.pathname.startsWith(locale));
+  const primaryLink = heroFrom(content, homepage.href)?.link;
   if (primaryLink && !primaryLink.startsWith("#")) {
     try {
       const target = normalizeWebsite(primaryLink, homepage);
-      if (target.origin === homepage.origin && target.pathname !== "/" &&
+      if (eligible(target) &&
           !/\/(?:terms|privacy|cookie|news|blog|stories|support)(?:[-/]|$)/i.test(target.pathname)) {
-        candidates.set(target.pathname.replace(/\/$/, ""), { url: target.href, score: 5, kind: pageKind(target) });
+        const kind = pageKind(target);
+        candidates.set(target.pathname.replace(/\/$/, ""), { url: target.href, score: 5, kind: kind === "other" && locale ? "collection" : kind });
       }
     } catch { /* A malformed or restricted CTA is not an evidence source. */ }
   }
@@ -311,9 +332,11 @@ function relatedPages(document, homepage) {
     let target;
     try { target = normalizeWebsite(href, homepage); }
     catch { continue; }
-    if (target.origin !== homepage.origin) continue;
-    const kind = pageKind(target);
-    const score = priority(target.pathname) || (kind === "action" ? 3 : 0);
+    if (!eligible(target)) continue;
+    let kind = pageKind(target);
+    const section = locale && target.pathname.slice(locale.length).split("/")[0];
+    if (kind === "other" && section && mainLinks.has(node) && /^(?:fashion|eyewear|fragrance(?:-beauty)?|makeup|skincare|watches|fine-jewellery|beauty|shop|collections)$/.test(section)) kind = "collection";
+    const score = priority(target.pathname) || (kind === "offer" ? 4 : kind === "action" ? 3 : kind === "collection" ? 2 : 0);
     const key = target.pathname.replace(/\/$/, "");
     if (score && !candidates.has(key)) candidates.set(key, { url: target.href, score, kind });
   }
@@ -355,11 +378,11 @@ export async function retrieveEvidence(url, { readWebsite = fetchPublicWebsite, 
   }
   const homepage = new URL(page.url);
   const pages = home ? [home] : [];
-  if (homepage.pathname === "/") {
+  if (homepage.pathname === "/" || localeIndex.test(homepage.pathname)) {
     const available = relatedPages(document, homepage);
     const leading = available[0];
     const paired = leading && available.find(item => item.kind !== leading.kind && item.kind !== "other" && leading.kind !== "other");
-    const queue = home && paired ? [leading, paired].sort((a, b) => Number(b.kind === "offer") - Number(a.kind === "offer")) : available.slice(0, 2);
+    const queue = paired ? [leading, paired].sort((a, b) => Number(b.kind === "offer") - Number(a.kind === "offer")) : available.slice(0, 2);
     const relatedDeadline = home ? AbortSignal.any([deadline, AbortSignal.timeout(enrichmentMs)]) : deadline;
     for (const candidate of queue) {
       if (relatedDeadline.aborted) break;
@@ -367,7 +390,7 @@ export async function retrieveEvidence(url, { readWebsite = fetchPublicWebsite, 
         const detail = extractEvidence(await read(candidate.url, relatedDeadline, homepage.origin));
         if (pages.some(item => item.sourceUrl === detail.sourceUrl) || detail.sourceUrl === homepage.href) continue;
         pages.push(detail);
-        if (!home || !paired) break;
+        if (!paired) break;
       } catch (error) {
         if (error.code === "website_access" || error.code === "restricted_host" || error.code === "invalid_url" || error.code?.startsWith("robots_")) {
           if (home) break;
@@ -381,8 +404,9 @@ export async function retrieveEvidence(url, { readWebsite = fetchPublicWebsite, 
     throw insufficient;
   }
   const mediaDeadline = AbortSignal.any([deadline, AbortSignal.timeout(mediaMs)]);
-  const detail = pages.slice(1).find(item => pageKind(new URL(item.sourceUrl)) === "offer");
-  const opening = pages[0].imageCandidates.map(image => ({ ...image, role: "opening" }));
+  const detail = pages.slice(1).find(item => pageKind(new URL(item.sourceUrl)) === "offer") ??
+    pages.slice(1).find(item => item.imageCandidates.length);
+  const opening = pages[0].imageCandidates.map(image => ({ ...image, role: image.label === "Product preview image" && image.offerName ? "offer" : "opening" }));
   const offerImages = [
     ...(detail?.imageCandidates ?? []).map(image => ({ ...image, role: "offer" })),
     ...(pages[0].homepageProduct ? [pages[0].homepageProduct] : []),

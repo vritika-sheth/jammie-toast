@@ -100,3 +100,64 @@ test("keeps an allowed homepage’s own product thumbnail when the linked produc
   assert.doesNotMatch(draft.proposals[0].deliverable.cta, /gift guide/i);
   assert.match(draft.proposals[0].title, /Evergreen/);
 });
+
+test("reads linked editorial and action pages within a country storefront and captures responsive imagery", async () => {
+  const homepage = "https://brand.example.com/in/";
+  const collection = homepage + "fragrance/";
+  const visit = homepage + "fragrance-beauty/boutiques/";
+  const calls = [];
+  const evidence = await retrieveEvidence(homepage, {
+    readWebsite: async url => {
+      calls.push(url);
+      if (url === homepage) return { url, html: `<title>Perfume House</title><main><section>
+        <picture><source data-srcset="https://images.example.com/asset/collection?width=640 640w"><img alt="Fragrance collection" src="/placeholder.svg"></picture>
+        <h2>Fragrance</h2><p>Explore the house fragrances and visit a beauty advisor near you.</p><a href="${collection}">See more</a>
+        </section><a href="${visit}">Find a boutique</a><a href="/us/products/foreign">Foreign store</a></main>` };
+      const name = url === collection ? "Three fragrance formats" : "Book a fragrance consultation";
+      return { url, html: `<title>Perfume House</title><h1>${name}</h1><p>Read about the different options before planning a visit.</p>` };
+    },
+    readImage: async url => {
+      assert.equal(url, "https://images.example.com/asset/collection?width=640");
+      return { src: "data:image/jpeg;base64,AA==", width: 640, height: 480 };
+    },
+  });
+  assert.deepEqual(calls, [homepage, collection, visit]);
+  assert.equal(evidence.images[0].alt, "Fragrance collection");
+  assert.equal(evidence.images[0].sourceUrl, homepage);
+});
+
+test("an index description alone cannot produce three personalized recommendations", () => {
+  assert.throws(() => extractEvidence({ url: "https://brand.example.com/in/", html:
+    '<title>Store</title><meta name="description" content="Explore Store and discover the latest in accessories, eyewear, fragrances, cosmetics, timepieces and jewellery.">' }), { code: "insufficient_content" });
+});
+
+test("keeps CDN transform commas and skips a favicon advertised as a social preview", () => {
+  const e = extractEvidence({ url: "https://brand.example.com/in/fragrance/", html: `
+    <title>Perfume House</title>
+    <meta property="og:image" content="/assets/favicon/192x192.png">
+    <main><section><picture>
+      <source srcset="https://images.example.com/c_limit,w_320/crop,q_auto/bottle.jpg 320w,https://images.example.com/c_limit,w_768/crop,q_auto/bottle.jpg 768w">
+      <img alt="Bottle against a snowy backdrop" src="/placeholder.svg">
+    </picture><h1>Holiday fragrance selection</h1>
+    <p>The first winter-inspired eau from the house fragrance collection.</p></section></main>` });
+  assert.deepEqual(e.imageCandidates.map(item => item.url), [
+    "https://images.example.com/c_limit,w_768/crop,q_auto/bottle.jpg",
+  ]);
+});
+
+test("uses a cited scent note and differentiates a fragrance feature from a bag demonstration", () => {
+  const fragrance = extractEvidence({ url: "https://brand.example.com/in/fragrance/", html: `
+    <title>Perfume House</title><h1>The fragrance collection</h1>
+    <p>The first winter-inspired eau from the collection has a warm, woody scent.</p><p>Discover the holiday fragrance selection.</p>` });
+  const bag = extractEvidence({ url: "https://brand.example.com/products/weekender/", html: `
+    <title>Pack Shop</title><h1>Weekender</h1><p>A day pack with a removable laptop sleeve and front pocket for keys.</p>` });
+  const [perfumeAd, perfumePage, perfumeCampaign] = ruleBasedBrief(fragrance).proposals;
+  const [bagAd, bagPage] = ruleBasedBrief(bag).proposals;
+  assert.match(perfumeAd.title, /scent note/);
+  assert.match(perfumeAd.evidence[0].text, /winter-inspired/);
+  assert.match(perfumePage.action, /beside|under each featured bottle/);
+  assert.match(perfumeCampaign.deliverable.variations[1].format, /Gift-selection email/);
+  assert.match(bagAd.title, /two ways to pack/);
+  assert.doesNotMatch(bagPage.action, /scent|bottle/);
+  assert.ok(!perfumeAd.deliverable.copy.includes(perfumeAd.evidence[0].text));
+});

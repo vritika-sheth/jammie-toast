@@ -1,4 +1,4 @@
-export function buildEditorialLanding({ element, group, heading, button, form, comparison, sample }) {
+export function buildEditorialLanding({ element, group, heading, button, form, comparison, sample, compare }) {
   const view = element("section", undefined, "editorial-landing");
   const title = heading("Wake up to work worth reviewing.");
   title.replaceChildren("Wake up to work ", element("em", "worth reviewing."));
@@ -37,12 +37,13 @@ export function buildEditorialLanding({ element, group, heading, button, form, c
 
   const example = element("section", undefined, "editorial-example");
   example.id = "example";
-  const exampleTitle = element("h2", "See a decision in action.");
+  const exampleTitle = element("h2", "One pack. Three calls.");
   exampleTitle.tabIndex = -1;
   example.append(group("editorial-example-copy",
     element("p", "Fictional example", "kicker"), exampleTitle,
-    element("p", "Look at the current page and a suggested change before you try your own site."),
-    button("Review the example brief ↗", "sample-preview", () => sample(), "primary")), comparison());
+    element("p", "Offlayer makes a red daypack. Try a new homepage, walk through the ad shoot and pick what you’d ship."),
+    button("Review the example brief ↗", "sample-preview", () => sample(), "primary"),
+    button("Compare with someone", "compare-example", () => compare(), "text-button")), comparison());
   view.append(group("editorial-hero", start, visual), how, example);
   return view;
 }

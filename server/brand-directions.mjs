@@ -1,0 +1,132 @@
+export const brandDirections = {
+  restaurant: {
+    opening: "What are you ordering?", ad: "Make one dish the reason to open the menu",
+    question: "What would I order on my first visit?",
+    website: "Choose what to try first", webQuestion: "Can I choose something before I visit?",
+    webAction: "Put a short first-visit highlight next to the menu link.",
+    campaign: "Turn a menu read into a visit", campaignQuestion: "What is worth coming in for?",
+    copy: subject => `Already deciding what to order? Take a seat at ${subject} and have a look at the menu before you go.`,
+    followUp: subject => `Making plans for dinner? Keep the ${subject} menu in reach while you pick a day and ask who’s coming.`,
+    visual: "Film the actual menu item being served, on the table where guests will see it.",
+    channels: ["Short video / the dish arrives", "Menu feature / what to order", "Local social / plan your visit"],
+  },
+  software: {
+    opening: "See the job get done.", ad: "Show the click that does the work",
+    question: "What would I actually do in the product?",
+    website: "See the workflow before the demo", webQuestion: "Does this fit the way my team works today?",
+    webAction: "Place the relevant workflow next to the existing product or demo link. Name the step someone will see after clicking.",
+    campaign: "Help a buyer evaluate one workflow", campaignQuestion: "What will my team need to see before we try this?",
+    copy: subject => `See one job through in ${subject}, from the screen you start on to the moment the work is done.`,
+    followUp: subject => `Looking at ${subject} with a teammate? Pick one job you already do and watch where it starts, what you give it and what you get back.`,
+    visual: "Record the cited workflow with test data. Begin on the task and end on the visible result the source actually supports.",
+    channels: ["Demo clip / show the task", "Evaluation email / share with a teammate", "Help article / see the steps"],
+  },
+  product: {
+    opening: "See the detail that earns its place.", ad: "Show the detail that makes the choice",
+    question: "What would I notice about this product in use?",
+    website: "Know what to look for", webQuestion: "Which detail should I check before buying?",
+    webAction: "Put the feature beside the primary product link, where a shopper can use it to make a choice.",
+    campaign: "Help a shopper choose with confidence", campaignQuestion: "Can I picture using this enough to buy it?",
+    copy: subject => `Take a look at ${subject} close enough to see what you’d actually handle, open or wear.`,
+    followUp: subject => `Still deciding on ${subject}? Open the product page for a closer look before you make the call.`,
+    visual: "Start on the actual piece and cut to a close-up of the specific feature. Show it being handled at its real scale.",
+    channels: ["Short social video / show the detail", "Product email / help them choose", "Carousel / show the size and context"],
+  },
+  service: {
+    opening: "Here’s how the first step works.", ad: "Show what your first visit looks like",
+    question: "What happens when I ask for help?",
+    website: "Start with the first step", webQuestion: "What am I agreeing to when I reach out?",
+    webAction: "Place the relevant service detail by the enquiry link to set an expectation before booking.",
+    campaign: "Give someone a reason to make the enquiry", campaignQuestion: "Is it worth getting in touch for my situation?",
+    copy: subject => `Thinking of getting in touch with ${subject}? Here’s a closer look at the first step.`,
+    followUp: subject => `Have one question before you get in touch? Start with the service details from ${subject}, then bring the question with you.`,
+    visual: "Show one real service step from the customer’s point of view. Stop at the next step shown on the site.",
+    channels: ["Short walkthrough / show the first step", "Service email / answer one hesitation", "FAQ post / who it’s for"],
+  },
+  general: {
+    opening: "Start with this.", ad: "Give one detail the opening frame",
+    question: "What can I learn here that I can act on?",
+    website: "Find the right place to start", webQuestion: "Where should I go for more detail?",
+    webAction: "Put the most specific available information next to its existing link.",
+    campaign: "Lead people to the clearest next step", campaignQuestion: "Where do I go if I want to know more?",
+    copy: subject => `Here’s one thing worth a closer look at ${subject}. See it on the page and decide where to go from there.`,
+    followUp: subject => `Curious about ${subject}? Save the page and come back when you’re ready to look closer.`,
+    visual: "Use the relevant page or material already published. Highlight the part that answers the question.",
+    channels: ["Visual post / lead with the detail", "Email / what to look for", "Follow-up / choose a next step"],
+  },
+};
+
+export function groundedAngle(observations) {
+  const detail = pattern => observations.find(item => /copy|detail|description|feature|heading|benefit/i.test(item.label) && pattern.test(item.text));
+  const fragrance = detail(/\b(fragrance|parfum|perfume)\b/i);
+  const appointment = detail(/\b(?:fragrance|beauty|scent|boutique|advisor)\b.{0,135}\b(?:appointment|consultation|personal(?:ised|ized)? service)s?\b|\b(?:appointment|consultation)s?\b.{0,135}\b(?:boutique|beauty|fragrance|advisor)\b/i);
+  if (fragrance && appointment) return {
+    proof: fragrance,
+    secondary: appointment,
+    opening: "Some things are better tried in person.",
+    ad: "Let someone imagine trying a fragrance",
+    question: "How do I start exploring fragrances I haven’t smelled?",
+    website: "Make the boutique appointment easy to find",
+    webQuestion: "Can someone help me choose in person?",
+    webAction: "Put the verified boutique appointment link alongside the fragrance feature. Use the appointment page’s existing city and service choices.",
+    webCTA: "Explore boutique appointments",
+    campaign: "Take fragrance discovery from screen to boutique",
+    campaignQuestion: "What’s the difference between reading about a fragrance and trying it with an advisor?",
+    copy: subject => `A scent can start on a screen. Wear it on skin to see where it goes. Discover fragrance with ${subject}.`,
+    supportCopy: "Explore fragrance with a beauty advisor. Choose a boutique appointment when you’re ready to try scents in person.",
+    followUp: subject => `Have a fragrance in mind? Take it along as a starting point for your conversation with an advisor at ${subject}.`,
+    visual: "Open on a bottle or testing strip with approved source photography. Cut to a hand testing the fragrance. Close on the boutique invitation.",
+    channels: ["Fragrance video / get curious", "Beauty email / plan a visit", "Boutique Story / find your location"],
+  };
+  const scentNote = detail(/\b(?:winter-inspired|woody|ambery|musky|floral|citrus)\b.{0,110}\b(?:scent|fragrance|eau|parfum|trail)\b/i);
+  if (fragrance && scentNote) return {
+    proof: scentNote,
+    secondary: fragrance,
+    opening: "A scent worth getting closer to.",
+    ad: "Turn a published scent note into a visual opening",
+    question: "How do I picture a fragrance before I can try it?",
+    website: "Put the scent character beside the bottle",
+    webQuestion: "What makes this choice different from the one next to it?",
+    webAction: "Place one published scent line under each featured bottle name and test it against the current listing. Keep the product links in the same order.",
+    campaign: "Give fragrance shoppers a way to narrow their choice",
+    campaignQuestion: "Which scent profile should I spend more time with?",
+    copy: subject => `Get close to the bottle and the story behind it. Find the scent notes that draw you to ${subject}.`,
+    followUp: subject => `Choosing a fragrance from ${subject}? Start with the published scent notes, then keep the one you’re most curious to try.`,
+    visual: "Open with the actual bottle and one visual cue from the published scent description. Reveal the name before asking the viewer to click.",
+    channels: ["Product Reel / introduce the scent", "Gift-selection email / help them choose", "Carousel / compare the published notes"],
+  };
+  const sleeve = detail(/\bremovable\b.{0,40}\b(?:sleeve|divider|strap)\b/i);
+  if (sleeve) return {
+    proof: sleeve,
+    opening: "One bag. A different setup.",
+    ad: "Show the two ways to pack",
+    question: "Can I use this for work and still carry it after hours?",
+    website: "See what comes out of the bag",
+    webQuestion: "How does the layout change when I need the space?",
+    webAction: "Add the two configurations next to the main pack image. Keep the same product link.",
+    campaign: "Follow the pack through two parts of the day",
+    campaignQuestion: "Which setup fits what I carry?",
+    copy: subject => `Bring the work setup in the morning. Take the removable piece out when you want the room. See both ways to pack ${subject}.`,
+    supportCopy: "Keep the removable piece in for your everyday gear. Take it out when you want the whole space to yourself.",
+    followUp: subject => `What are you carrying tomorrow? Compare the two setups for ${subject} before you pack.`,
+    visual: "Use a locked overhead shot. Show the removable piece in the first setup, then lift it out for the second.",
+    channels: ["Overhead video / change the setup", "Email / choose what you carry", "Carousel / compare the two layouts"],
+  };
+  const tasting = detail(/\b(?:notes of |tasting notes|single.origin|washed process|dark roast|light roast|filter roast)\b/i);
+  if (tasting) return {
+    proof: tasting,
+    opening: "Find the cup you’d make again.",
+    ad: "Make the tasting note tangible",
+    question: "Will this taste like the coffee I usually reach for?",
+    website: "Choose by the taste in the cup",
+    webQuestion: "How can I tell which roast to try?",
+    webAction: "Place the published tasting note beside the roast link, before people have to open a product page.",
+    campaign: "Start with a cup, then give people a way to choose",
+    campaignQuestion: "What do I brew when I want something different?",
+    copy: subject => `Start with the first pour. Follow the tasting notes from the bag to the cup and see what catches your attention from ${subject}.`,
+    followUp: subject => `Picking tomorrow’s coffee? Read the tasting notes from ${subject} and set aside the roast you’d like to wake up to.`,
+    visual: "Show the actual beans, the grounds and the first pour. Put the verified tasting note on the pour shot.",
+    channels: ["Brew video / taste cue", "Coffee email / pick a roast", "Brew card / save for the morning"],
+  };
+  return null;
+}

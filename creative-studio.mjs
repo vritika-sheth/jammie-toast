@@ -1,3 +1,5 @@
+import { examplePhoto, studioExample } from "./studio-example.mjs";
+
 export const studioCategory = {
   advertising: "Ad creative",
   website: "Website direction",
@@ -23,7 +25,7 @@ export function previewPlan(item) {
           { ...content, value: "feature", layout: "feature", label: "Story-led", note: "Lead with the promise, then support it with the visual." },
           { ...content, value: "offer", layout: "offer", label: "Action-led", note: "Put the next step next to the message so it’s easy to find." },
         ],
-        caption: "Source wording and proposed website layouts. The layouts are previews.",
+        caption: "Compare the original line with two ways to place the new copy and button.",
       };
     }
     case "advertising":
@@ -37,7 +39,7 @@ export function previewPlan(item) {
           { value: "vertical", layout: "ad-story", label: "Story / Reel", headline: draft.hook, copy: draft.storyboard[0], frames: draft.storyboard, cta: draft.cta },
           { value: "landscape", layout: "ad-split", label: "Landscape ad", headline: draft.hook, copy: draft.copy, cta: draft.cta },
         ],
-        caption: "Headline-led and hook-led treatments of the same ad.",
+        caption: "Switch to Story / Reel to walk through the shoot, frame by frame.",
       };
     case "campaign":
       return {
@@ -48,7 +50,7 @@ export function previewPlan(item) {
         options: draft.variations.map((entry, index) => ({
           ...variation(entry), value: `variation-${index + 1}`, label: `${index + 1} / ${entry.format}`,
         })),
-        caption: "Draft creative layouts compare distinct variations from this campaign.",
+        caption: "Choose a placement to see the copy and action for that channel.",
       };
   }
 }
@@ -58,31 +60,27 @@ function variation(entry) {
 }
 
 export function sourceImage(element, image, className) {
-  if (!/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(image?.src ?? "")) return null;
+  const src = examplePhoto(image) ?? image?.src;
+  if (!examplePhoto(image) && !/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(src ?? "")) return null;
   const artwork = element("img", undefined, className);
-  Object.assign(artwork, { src: image.src, alt: image.alt, width: image.width, height: image.height, decoding: "async" });
+  Object.assign(artwork, { src, alt: image.alt || image.label, width: image.width, height: image.height, decoding: "async" });
   artwork.addEventListener("error", () => artwork.remove(), { once: true });
   return artwork;
 }
 
 export function createCreativeStudio(element, group, item, brand, { interactive = true, kind = "general", images = [], siteUrl } = {}) {
   const plan = previewPlan(item);
-  const pictured = images.find(image => (image.role === "offer" || image.label === "Product preview image") && item.evidence.some(source =>
-    source.sourceUrl === image.sourceUrl && source.sourceUrl !== siteUrl ||
+  const pictured = images.find(image => examplePhoto(image) || item.evidence.some(source =>
+    source.sourceUrl && source.sourceUrl === image.sourceUrl && (source.sourceUrl !== siteUrl || image.role === "offer") ||
     image.offerName && source.text.toLowerCase().includes(image.offerName.toLowerCase())));
-  const observed = images.find(image => image.role !== "offer" && image.sourceUrl === plan.current?.sourceUrl);
-  return renderStudio(element, group, plan, studioCategory[item.id], brand, { interactive, kind, pictured, observed });
+  const observed = images.find(image => examplePhoto(image) || image.role !== "offer" && image.sourceUrl === plan.current?.sourceUrl);
+  const preview = item.id === "website" ? observed ?? pictured : pictured;
+  return renderStudio(element, group, plan, studioCategory[item.id], brand, { interactive, kind, pictured: preview, observed });
 }
 
 export function createSampleStudio(element, group) {
-  return renderStudio(element, group, {
-    initial: "hero",
-    currentLabel: "Fictional current direction",
-    proposedLabel: "Proposed direction",
-    current: { headline: "Daily wash", copy: "Ingredients and directions appear farther down the sample product page.", cta: "Shop daily wash" },
-    options: [{ value: "hero", label: "Website hero", headline: "How it fits.", copy: "Wet. Wash. Rinse. Put three quick steps next to the purchase button.", cta: "Shop daily wash" }],
-    caption: "Fictional Alder Hour example. Both layouts are illustrative.",
-  }, "Example website direction", "Alder Hour", { interactive: true, kind: "product" });
+  const { hero, brand, images } = studioExample;
+  return createCreativeStudio(element, group, { ...studioExample.proposals[1], observedHero: hero }, brand, { kind: "example", images });
 }
 
 function renderStudio(element, group, plan, category, brand, { interactive, kind, pictured, observed }) {
@@ -96,10 +94,13 @@ function renderStudio(element, group, plan, category, brand, { interactive, kind
   const select = element("select");
   select.setAttribute("aria-label", formatLabel.textContent);
   let frameIndex = 0;
-  let view = "both";
+  let view = category === studioCategory.website ? "both" : "draft";
   const viewControls = group("studio-views");
   const frameTabs = group("studio-frame-controls");
   const storyboard = group("studio-frames", element("p", "Storyboard frames", "mono"), frameTabs);
+  const shot = element("p", "", "studio-shot");
+  shot.setAttribute("aria-live", "polite");
+  storyboard.append(shot);
 
   for (const option of plan.options) {
     const choice = element("option", option.label);
@@ -122,6 +123,22 @@ function renderStudio(element, group, plan, category, brand, { interactive, kind
     const body = group("studio-body", words);
     if (preview) {
       const photo = group("studio-photo-wrap", preview);
+      if (interactive) {
+        const zoom = element("button", "Open image ↗", "studio-zoom");
+        zoom.type = "button";
+        zoom.addEventListener("click", () => {
+          const dialog = element("dialog", undefined, "studio-image-dialog");
+          dialog.setAttribute("aria-label", media.label);
+          const close = element("button", "Close image", "button secondary");
+          close.type = "button";
+          close.addEventListener("click", () => dialog.close());
+          dialog.addEventListener("close", () => dialog.remove(), { once: true });
+          dialog.append(close, sourceImage(element, media), element("p", media.label));
+          figure.append(dialog);
+          dialog.showModal();
+        });
+        photo.append(zoom);
+      }
       if (layout === "ad-cover" || layout === "source") body.prepend(photo);
       else body.append(photo);
     }
@@ -135,14 +152,16 @@ function renderStudio(element, group, plan, category, brand, { interactive, kind
     const choice = plan.options.find(option => option.value === select.value);
     stage.dataset.view = interactive ? view : "draft";
     stage.dataset.format = choice.value;
-    const detail = choice.frames ? { ...choice, copy: choice.frames[frameIndex] } : choice;
+    const detail = choice.frames ? { ...choice, copy: "" } : choice;
     compose(draft, detail, plan.proposedLabel, pictured);
+    draft.style.setProperty("--studio-focus", ["50% 22%", "58% 58%", "50% 78%"][frameIndex]);
     draft.hidden = interactive && view === "current";
     current.hidden = !interactive || view === "draft";
     if (interactive) compose(current, plan.alternate?.(choice.value) ?? plan.current, plan.currentLabel,
       category === studioCategory.website ? observed : pictured);
     note.textContent = choice.note ?? "";
-    storyboard.hidden = !choice.frames || view === "current";
+    storyboard.hidden = !frameSet || view === "current";
+    shot.textContent = frameSet?.[frameIndex] ?? "";
     Array.from(frameTabs.children).forEach((tab, index) => tab.setAttribute("aria-pressed", String(index === frameIndex)));
     for (const control of viewControls.children) control.setAttribute("aria-pressed", String(control.value === view));
   }
@@ -169,7 +188,7 @@ function renderStudio(element, group, plan, category, brand, { interactive, kind
   }
   select.addEventListener("change", () => { frameIndex = 0; update(); });
   update();
-  figure.append(group("studio-meta", element("span", "Preview", "mono")));
+  figure.append(group("studio-meta", element("span", category === studioCategory.website ? "On the page" : category === studioCategory.advertising ? "In the feed" : "By channel", "mono")));
   if (interactive) {
     const controls = group("studio-controls", viewControls);
     if (plan.options.length > 1) controls.append(formatLabel);
@@ -182,9 +201,11 @@ function renderStudio(element, group, plan, category, brand, { interactive, kind
   const caption = element("figcaption", interactive ? plan.caption : "Approved draft preview.");
   const media = [observed, pictured].filter((image, index, list) => image && list.indexOf(image) === index);
   for (const image of media) {
-    const link = element("a", image.label + " ↗");
-    Object.assign(link, { href: image.sourceUrl, target: "_blank", rel: "noopener noreferrer" });
-    caption.append(link);
+    if (image.sourceUrl) {
+      const link = element("a", image.label + " ↗");
+      Object.assign(link, { href: image.sourceUrl, target: "_blank", rel: "noopener noreferrer" });
+      caption.append(link);
+    }
   }
   figure.append(caption);
   return figure;

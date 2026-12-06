@@ -290,7 +290,7 @@ function observeCta(link, brief, mode) {
 }
 
 const morning = createMorningRoom({
-  element, group, button, heading, mount, sample: sampleLanding,
+  element, group, button, heading, mount, compare: sampleLanding,
   track, destination: getJammieDestination,
 });
 

@@ -130,3 +130,12 @@ test("keeps a product-named hero link with its own section and skips the next pr
   assert.equal(source.hero.copy, undefined);
   assert.ok(source.observations.some(item => item.sourceUrl === target));
 });
+
+test("rejects provider briefs that paste the same source description into several drafts", () => {
+  const source = extractEvidence({ url: publicUrl, html });
+  const excerpt = source.observations.find(item => item.text.split(" ").length >= 9).text;
+  const output = generated();
+  output.advertising.deliverable.copy = excerpt;
+  output.website.deliverable.supportingCopy = excerpt;
+  assert.throws(() => validateBrief(output, source, { checkCommercial: true }), { code: "invalid_ai_output" });
+});
