@@ -63,36 +63,39 @@ test("reports browser reader rate limits instead of claiming the site has too li
   }), {code:"website_reader_busy"});
 });
 
-test("requests rendered HTML with the documented browser headers and keeps credentials server-side", async () => {
+test("uses the standard anonymous reader and safely extracts its text", async () => {
   const { fetchRenderedPublicWebsite } = await import("../server/public-site.mjs");
-  const html = "<html><main><h1>Everyday shirts</h1><p>Shop our seasonal menswear collection, with new printed shirts and comfortable everyday trousers.</p></main></html>";
+  const { extractEvidence } = await import("../server/evidence.mjs");
   const page = await fetchRenderedPublicWebsite("https://store.com/", {
     resolve: async () => [{family:4,address:"93.184.216.34"}],
-    apiKey: "test-only-key",
+    apiKey: "unused-key",
     request: async (url, address, options) => {
       assert.equal(url.href, "https://r.jina.ai/https://store.com/");
-      assert.equal(options.headers["X-Respond-With"], "html");
-      assert.equal(options.headers["X-Engine"], "browser");
-      assert.equal(options.headers["X-No-Cache"], "true");
-      assert.equal(options.headers.Authorization, "Bearer test-only-key");
-      assert.ok(options.headers["X-Wait-For-Selector"]);
-      return {status:200,body:html};
+      assert.deepEqual(options.types, ["application/json"]);
+      assert.equal(options.headers.Authorization, undefined);
+      assert.equal(options.headers["X-Engine"], undefined);
+      assert.equal(options.headers["X-Respond-With"], undefined);
+      return {status:200,body:JSON.stringify({data:{url:"https://store.com/",title:"Everyday menswear",
+        content:"# Shirts for men\nShop our seasonal menswear collection, with new printed shirts and comfortable everyday trousers.\n<script>alert(1)</script>"}})};
     },
   });
-  assert.equal(page.html, html);
   assert.equal(page.url, "https://store.com/");
-  assert.ok(!JSON.stringify(page).includes("test-only-key"));
+  assert.ok(!page.html.includes("<script>"));
+  assert.ok(extractEvidence(page).observations.some(item => item.text.includes("printed shirts")));
 });
-test("distinguishes browser authentication, credits and access denials", async () => {
+test("preserves a clear error when the anonymous reader declines access", async () => {
   const { fetchRenderedPublicWebsite } = await import("../server/public-site.mjs");
-  for (const [status, code] of [[401,"website_reader_auth"],[402,"website_reader_credits"],[403,"website_reader_denied"]]) {
+  for (const status of [401,402,403]) {
     await assert.rejects(fetchRenderedPublicWebsite("https://store.com/", {
       resolve: async () => [{family:4,address:"93.184.216.34"}],
-      apiKey:" test-only-key ",
-      request: async (url, address, options) => {
-        assert.equal(options.headers.Authorization,"Bearer test-only-key");
-        return {status};
-      },
-    }), {code});
+      request: async () => ({status}),
+    }), {code:"website_reader_denied"});
   }
+});
+test("rejects malformed responses from the standard reader", async () => {
+  const { fetchRenderedPublicWebsite } = await import("../server/public-site.mjs");
+  await assert.rejects(fetchRenderedPublicWebsite("https://store.com/", {
+    resolve: async () => [{family:4,address:"93.184.216.34"}],
+    request: async () => ({status:200,body:'{"data":null}'}),
+  }), {code:"website_response"});
 });
