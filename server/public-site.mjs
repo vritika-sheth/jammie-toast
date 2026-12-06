@@ -303,3 +303,16 @@ export async function fetchPublicImage(input, options = {}) {
       width > 3500 || height > 3500 || width * height > 8_000_000) throw badResponse();
   return { src: `data:${type};base64,${body.toString("base64")}`, width, height };
 }
+
+// Read the publisher's public machine-readable business description.
+export async function fetchPublicProfile(input, { deadline = AbortSignal.timeout(5000) } = {}) {
+  const original = normalizeWebsite(input);
+  const url = new URL("/llms.txt", original.origin);
+  const address = await withDeadline(resolvePublicHost(url.hostname), deadline);
+  const page = await withDeadline(requestPublic(url, address, {
+    signal: deadline, maxBytes: 120_000, types: ["text/plain", "text/markdown"], binary: false,
+  }), deadline);
+  if (page.status !== 200 || !page.body || hasOptOut(page.robots, aiOptOut) ||
+      !/^#\s+\S/m.test(page.body) || /<html|access denied|just a moment/i.test(page.body.slice(0,300))) throw inaccessible();
+  return { url: url.href, text: page.body };
+}
