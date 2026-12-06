@@ -2,6 +2,8 @@ import { lookup } from "node:dns/promises";
 import http from "node:http";
 import https from "node:https";
 import { isIP } from "node:net";
+import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
+import { imageSize } from "image-size";
 
 export class MorningError extends Error {
   constructor(code, message, status = 422) {
@@ -77,14 +79,40 @@ export function pinnedLookup(targetHost, pinned) {
 const userAgent = "JammieMorning/1.0";
 const redirectCodes = new Set([301, 302, 303, 307, 308]);
 
-function requestPublic(url, address, { signal, maxBytes, types }) {
+const imageTypes = new Map([["image/jpeg", "jpg"], ["image/png", "png"], ["image/webp", "webp"]]);
+
+export function normalizeImage(value, base) {
+  const url = normalizeWebsite(value, base);
+  if (url.protocol !== "https:") throw invalidUrl();
+  const declared = new URL(value, base);
+  for (const [key, value] of declared.searchParams) {
+    if (!/^\d{1,13}$/.test(value)) continue;
+    if ((["w", "width", "h", "height"].includes(key) && Number(value) <= 1200) ||
+        (["q", "quality"].includes(key) && Number(value) <= 100) || key === "v") {
+      url.searchParams.set(key, value);
+    }
+  }
+  return url;
+}
+
+const decoders = new Map([["gzip", gunzipSync], ["br", brotliDecompressSync], ["deflate", inflateSync]]);
+const badResponse = () => new MorningError("website_response", "The website returned an unsupported or oversized response.");
+
+export function decodePublicBody(buffer, encoding, maxBytes) {
+  if (buffer.length > maxBytes) throw badResponse();
+  if (!encoding || encoding === "identity") return buffer;
+  try { return decoders.get(encoding)(buffer, { maxOutputLength: maxBytes }); }
+  catch { throw badResponse(); }
+}
+
+function requestPublic(url, address, { signal, maxBytes, types, binary }) {
   return new Promise((resolve, reject) => {
     const transport = url.protocol === "https:" ? https : http;
     const request = transport.request(url, {
       agent: false,
       lookup: pinnedLookup(url.hostname, address),
       signal,
-      headers: { "User-Agent": userAgent, Accept: types.join(", "), "Accept-Encoding": "identity" },
+      headers: { "User-Agent": userAgent, Accept: types.join(", "), "Accept-Encoding": "gzip, br, deflate" },
     }, response => {
       const status = response.statusCode ?? 0;
       if (redirectCodes.has(status) || status < 200 || status >= 300) {
@@ -99,10 +127,9 @@ function requestPublic(url, address, { signal, maxBytes, types }) {
       }
       const type = String(response.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
       const encoding = response.headers["content-encoding"];
-      if (!types.includes(type) || (encoding && encoding !== "identity") ||
-          Number(response.headers["content-length"] ?? 0) > maxBytes) {
+      if (!types.includes(type) || Number(response.headers["content-length"] ?? 0) > maxBytes) {
         response.destroy();
-        reject(new MorningError("website_response", "The website returned an unsupported or oversized response."));
+        reject(badResponse());
         return;
       }
       let size = 0;
@@ -114,7 +141,12 @@ function requestPublic(url, address, { signal, maxBytes, types }) {
           response.destroy();
         } else parts.push(chunk);
       });
-      response.on("end", () => resolve({ status, body: Buffer.concat(parts).toString("utf8"), robots: response.headers["x-robots-tag"] }));
+      response.on("end", () => {
+        try {
+          const buffer = decodePublicBody(Buffer.concat(parts), encoding, maxBytes);
+          resolve({ status, body: binary ? buffer : buffer.toString("utf8"), type, robots: response.headers["x-robots-tag"] });
+        } catch (error) { reject(error); }
+      });
       response.on("error", reject);
     });
     request.on("error", reject);
@@ -214,34 +246,41 @@ async function readRobots(origin, get, signal) {
   throw new MorningError("robots_invalid", "The website’s robots policy returned an unsupported response.");
 }
 
-export async function fetchPublicWebsite(input, { resolve = lookup, request = requestPublic, timeoutMs = 7000, sameOrigin, deadline, robots = new Map() } = {}) {
-  let url = normalizeWebsite(input);
+const hasOptOut = (value, rule) => String(value ?? "").split(/[\s,:;]+/).some(word => rule.includes(word.toLowerCase()));
+const aiOptOut = ["noai"];
+export const imageOptOuts = ["noai", "noimageai", "noimageindex"];
+
+async function readPublic(input, { resolve = lookup, request = requestPublic, timeoutMs = 7000, sameOrigin, deadline,
+  robots = new Map(), image = false } = {}) {
+  const normalize = image ? normalizeImage : normalizeWebsite;
+  let url = normalize(input);
   const signal = deadline ?? AbortSignal.timeout(timeoutMs);
-  const get = async (target, types, maxBytes) => {
+  const get = async (target, types, maxBytes, binary = false) => {
     const pinned = await withDeadline(resolvePublicHost(target.hostname, resolve), signal);
-    return withDeadline(request(target, pinned, { signal, maxBytes, types }), signal);
+    return withDeadline(request(target, pinned, { signal, maxBytes, types, binary }), signal);
   };
   try {
     for (let count = 0; count <= 3; count++) {
       if (sameOrigin && url.origin !== sameOrigin) throw inaccessible();
       if (!robots.has(url.origin)) robots.set(url.origin, await readRobots(url.origin, get, signal));
-      if (!robotsAllows(robots.get(url.origin), url.pathname)) {
-        throw new MorningError("website_access", "This page disallows automated access. Try another public page or use the sample brief.");
+      if (!robotsAllows(robots.get(url.origin), url.pathname + url.search)) {
+        throw new MorningError("website_access", "This page disallows automated access. Try another public page or paste public copy.");
       }
-      const page = await get(url, ["text/html", "application/xhtml+xml"], 600_000);
+      const types = image ? [...imageTypes.keys()] : ["text/html", "application/xhtml+xml"];
+      const page = await get(url, types, image ? 320_000 : 1_200_000, image);
       if (redirectCodes.has(page.status)) {
         if (count === 3 || !page.location) throw inaccessible();
-        url = normalizeWebsite(page.location, url);
+        url = normalize(page.location, url);
         continue;
       }
       if (denied.has(page.status)) {
         throw new MorningError("website_access", "This site restricted automated access. Provide another public product page or paste public copy.");
       }
       if (page.status !== 200 || !page.body) throw inaccessible();
-      if (/(?:^|[\s,:;])noai(?:$|[\s,;])/i.test(String(page.robots ?? ""))) {
-        throw new MorningError("website_access", "This page does not permit AI use. Try another public page or use the sample brief.");
+      if (hasOptOut(page.robots, image ? imageOptOuts : aiOptOut)) {
+        throw new MorningError("website_access", "This page does not permit this use. Try another public page or paste public copy.");
       }
-      return { url: url.href, html: page.body };
+      return { ...page, url: url.href };
     }
   } catch (error) {
     if (error instanceof MorningError) throw error;
@@ -249,4 +288,18 @@ export async function fetchPublicWebsite(input, { resolve = lookup, request = re
     throw inaccessible();
   }
   throw inaccessible();
+}
+
+export async function fetchPublicWebsite(input, options) {
+  const page = await readPublic(input, options);
+  return { url: page.url, html: page.body, omitImages: hasOptOut(page.robots, imageOptOuts) };
+}
+
+export async function fetchPublicImage(input, options = {}) {
+  const url = normalizeImage(input);
+  const { type, body } = await readPublic(url.href, { ...options, image: true, sameOrigin: url.origin });
+  const { width, height, type: format } = imageSize(body);
+  if (imageTypes.get(type) !== format || width < 120 || height < 100 ||
+      width > 3500 || height > 3500 || width * height > 8_000_000) throw badResponse();
+  return { src: `data:${type};base64,${body.toString("base64")}`, width, height };
 }
