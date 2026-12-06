@@ -318,37 +318,43 @@ export async function fetchPublicProfile(input, { deadline = AbortSignal.timeout
 }
 
 
-// Render a readable HTML shell only after its public page passed the direct reader.
+// Adapt the standard reader's public text to the existing evidence parser.
+const escapeReaderText = value => value.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+  .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
 export async function fetchRenderedPublicWebsite(input, {
   deadline = AbortSignal.timeout(11_000), resolve = lookup, request = requestPublic,
-  apiKey = process.env.JINA_API_KEY,
 } = {}) {
   const source = normalizeWebsite(input);
   await withDeadline(resolvePublicHost(source.hostname, resolve), deadline);
   const url = new URL("https://r.jina.ai/" + source.href);
   const address = await withDeadline(resolvePublicHost(url.hostname, resolve), deadline);
   const page = await withDeadline(request(url, address, {
-    signal: deadline, maxBytes: 3_000_000, types: ["text/html", "text/plain"], binary: false,
-    headers: {
-      "X-Respond-With": "html",
-      "X-Engine": "browser",
-      "X-Respond-Timing": "mutation-idle",
-      "X-Wait-For-Selector": "h1, h2, [itemtype*=Product]",
-      "X-No-Cache": "true",
-      "X-Robots-Txt": "JammieMorning",
-      "X-Timeout": "8",
-      ...(apiKey && { Authorization: "Bearer " + apiKey }),
-    },
+    signal: deadline, maxBytes: 1_200_000, types: ["application/json"], binary: false,
+    headers: { "X-Robots-Txt": "JammieMorning" },
   }), deadline);
   if (page.status === 429) {
-    throw new MorningError("website_reader_busy", "The browser reader is busy. Please retry shortly.", 503);
+    throw new MorningError("website_reader_busy", "The free website reader is busy. Please retry shortly.", 503);
   }
   if ([401, 402, 403].includes(page.status)) {
-    throw new MorningError("website_reader_unavailable", "The browser reader could not access this page. Try a public product or collection page.", 503);
+    throw new MorningError("website_reader_denied", "The free website reader declined this request. Try a public product or collection page.", 503);
   }
-  if (page.status !== 200 || !page.body || hasOptOut(page.robots, aiOptOut) ||
-      !/<(?:html|body|main|h1|p)\b/i.test(page.body)) {
-    throw new MorningError("website_reader_unavailable", "The browser reader could not load the website content. Please retry or try a public product page.", 503);
-  }
-  return { url: source.href, html: page.body, omitImages: true };
+  if (page.status !== 200 || !page.body || hasOptOut(page.robots, aiOptOut)) throw inaccessible();
+  let data;
+  try { data = JSON.parse(page.body)?.data; } catch { throw badResponse(); }
+  if (!data || typeof data.content !== "string" || typeof data.title !== "string") throw badResponse();
+  if (data.url && normalizeWebsite(data.url).origin !== source.origin) throw inaccessible();
+  const lines = data.content.split(/\r?\n/).map(line => line.trim())
+    .filter(line => line && !/^!\[|^(?:URL Source|Markdown Content|Published Time):/.test(line))
+    .map(line => line.replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").trim()).filter(Boolean);
+  if (/^(?:access denied|just a moment|verify.*human)/i.test(data.title)) throw inaccessible();
+  const blocks = lines.map(line => {
+    const heading = line.match(/^(#{1,6})\s+(.+)/);
+    return heading ? "<h2>" + escapeReaderText(heading[2]) + "</h2>"
+      : "<p>" + escapeReaderText(line.replace(/^[-*>]\s+/, "")) + "</p>";
+  });
+  const html = "<title>" + escapeReaderText(data.title) + "</title><main><h1>" +
+    escapeReaderText(data.title) + "</h1>" + blocks.join("") + "</main>";
+  return { url: source.href, html, omitImages: true, readerText: true };
 }

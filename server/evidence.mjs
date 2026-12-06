@@ -412,6 +412,11 @@ export async function retrieveEvidence(url, { readWebsite = fetchPublicWebsite, 
       const rendered = await withDeadline(Promise.resolve().then(() => renderWebsite(page.url, { deadline: AbortSignal.any([deadline, AbortSignal.timeout(11_000)]) })), deadline);
       const renderedDocument = parse(rendered.html);
       home = extractEvidence(rendered, renderedDocument);
+      if (rendered.readerText) {
+        home.hero = null;
+        home.observations = home.observations.map(item => ({ ...item,
+          label: item.label.startsWith("Visible") ? item.label.replace("Visible", "Published page") : item.label }));
+      }
       document = renderedDocument;
     } catch (error) {
       if (error.code === "website_access") throw error;
