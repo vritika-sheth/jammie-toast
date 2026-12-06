@@ -1,5 +1,5 @@
 import { parse } from "parse5";
-import { MorningError, fetchPublicWebsite, fetchPublicImage, imageOptOuts, normalizeImage, normalizeWebsite, withDeadline } from "./public-site.mjs";
+import { MorningError, fetchPublicProfile, fetchPublicWebsite, fetchPublicImage, imageOptOuts, normalizeImage, normalizeWebsite, withDeadline } from "./public-site.mjs";
 
 const attr = (node, name) => node.attrs?.find(item => item.name === name)?.value ?? "";
 const excluded = new Set(["script", "style", "noscript", "template", "svg", "form", "nav", "footer", "aside", "dialog", "iframe"]);
@@ -362,12 +362,40 @@ function includeDetail(home, detail) {
   return { ...home, observations };
 }
 
-export async function retrieveEvidence(url, { readWebsite = fetchPublicWebsite, readImage = fetchPublicImage,
+export async function retrieveEvidence(url, { readWebsite = fetchPublicWebsite, readImage = fetchPublicImage, readProfile = fetchPublicProfile,
   onExtract, enrichmentMs = 2800, mediaMs = 1500, deadline = AbortSignal.timeout(8_000) } = {}) {
   const robots = new Map();
   const read = (target, signal, sameOrigin) => withDeadline(
     Promise.resolve().then(() => readWebsite(target, { deadline: signal, robots, sameOrigin })), signal);
-  const page = await read(url, deadline);
+  let page;
+  try { page = await read(url, deadline); }
+  catch (originalError) {
+    if (/does not permit/i.test(originalError.message) || !["website_access", "website_unavailable", "website_response"].includes(originalError.code)) throw originalError;
+    const target = normalizeWebsite(url);
+    if (target.pathname !== "/" && !localeIndex.test(target.pathname)) throw originalError;
+    // Public category pages can remain readable when a regional landing page is denied.
+    const candidates = ["about", "about-us", "products", "shop", "fashion"].map(path =>
+      new URL(target.pathname.replace(/\/?$/, "/") + path + "/", target.origin).href);
+    const attempts = await Promise.allSettled([
+      readProfile(target.href, { deadline }).then(profile => ({ profile })),
+      ...candidates.map(candidate => read(candidate, deadline, target.origin).then(result => {
+        extractEvidence(result);
+        return result;
+      })),
+    ]);
+    const category = attempts.slice(1).find(result => result.status === "fulfilled");
+    if (category) page = category.value;
+    else if (attempts[0].status === "fulfilled") {
+      const profile = attempts[0].value.profile;
+      const heading = profile.text.match(/^#\s+(.+)$/m)?.[1];
+      const copy = profile.text.split(/\r?\n/).map(line => line.replace(/^>\s*/, "").trim())
+        .filter(line => line.length >= 50 && !/^#|https?:|^[-*]\s*\[/.test(line)).slice(0, 10).join("\n");
+      const evidence = extractPastedEvidence(copy, { name: heading });
+      return { ...evidence, sourceMode: "website", sourceUrl: profile.url,
+        observations: evidence.observations.map(item => ({ ...item, label: "Published machine-readable description", sourceUrl: profile.url })),
+        images: [], sources: [profile.url] };
+    } else throw originalError;
+  }
   onExtract?.();
   const document = parse(page.html);
   let home, insufficient;
