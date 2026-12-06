@@ -11,30 +11,33 @@ export function previewPlan(item) {
       const observations = item.currentWording?.length ? item.currentWording : item.evidence;
       const quote = observations.find(part => part.label === "Visible heading") ??
         observations.find(part => part.label === "Visible copy") ?? observations[0];
+      const content = { headline: draft.headline, copy: draft.supportingCopy, cta: draft.cta, placement: draft.placement };
       return {
-        initial: "hero",
-        currentLabel: item.observedHero ? "Observed website copy" : "Source wording",
-        proposedLabel: "Proposed direction",
-        current: item.observedHero ?? { tag: quote.label, headline: quote.text,
-          copy: observations.find(part => ["Visible copy", "Public product description", "Page description"].includes(part.label) && part !== quote)?.text,
-          cta: observations.find(part => part.label === "Visible call to action" && part !== quote)?.text },
-        options: [{ value: "hero", label: "Website hero", headline: draft.headline, copy: draft.supportingCopy, cta: draft.cta }],
-        caption: quote.sourceUrl ? "Source wording appears in a reconstructed layout. The proposed copy is a draft."
-          : "Source wording comes from the founder. The proposed copy is a draft.",
+        initial: "feature",
+        currentLabel: item.observedHero ? "Current page" : "Source excerpt",
+        proposedLabel: "New layout",
+        current: item.observedHero ?? { tag: quote.label,
+          ...(quote.label === "Visible heading" ? { headline: quote.text } : { copy: quote.text }),
+          sourceUrl: quote.sourceUrl },
+        options: [
+          { ...content, value: "feature", layout: "feature", label: "Story-led", note: "Lead with the promise, then support it with the visual." },
+          { ...content, value: "offer", layout: "offer", label: "Action-led", note: "Put the next step next to the message so it’s easy to find." },
+        ],
+        caption: "Source wording and proposed website layouts. The layouts are previews.",
       };
     }
     case "advertising":
       return {
         initial: "square",
-        currentLabel: "Proposed treatment A",
-        proposedLabel: "Proposed treatment B",
-        current: { tag: "Copy-led", headline: draft.headline || draft.angle, copy: draft.copy, cta: draft.cta },
+        currentLabel: "Headline-led",
+        proposedLabel: "Hook-led",
+        current: { tag: "Headline-led", layout: "ad-cover", headline: draft.headline || draft.angle, copy: draft.copy, cta: draft.cta },
         options: [
-          { value: "square", label: "Square social", headline: draft.hook, copy: draft.copy, cta: draft.cta },
-          { value: "vertical", label: "Story / Reel", headline: draft.hook, copy: draft.storyboard[0], frames: draft.storyboard, cta: draft.cta },
-          { value: "landscape", label: "Landscape ad", headline: draft.hook, copy: draft.copy, cta: draft.cta },
+          { value: "square", layout: "ad-split", label: "Square social", headline: draft.hook, copy: draft.copy, cta: draft.cta },
+          { value: "vertical", layout: "ad-story", label: "Story / Reel", headline: draft.hook, copy: draft.storyboard[0], frames: draft.storyboard, cta: draft.cta },
+          { value: "landscape", layout: "ad-split", label: "Landscape ad", headline: draft.hook, copy: draft.copy, cta: draft.cta },
         ],
-        caption: "Two ways to lead the same draft: a headline-first ad and a hook-first ad.",
+        caption: "Headline-led and hook-led treatments of the same ad.",
       };
     case "campaign":
       return {
@@ -54,8 +57,21 @@ function variation(entry) {
   return { tag: entry.format, headline: entry.hook, copy: entry.draft, cta: entry.cta };
 }
 
-export function createCreativeStudio(element, group, item, brand, { interactive = true, kind = "general" } = {}) {
-  return renderStudio(element, group, previewPlan(item), studioCategory[item.id], brand, { interactive, kind });
+export function sourceImage(element, image, className) {
+  if (!/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(image?.src ?? "")) return null;
+  const artwork = element("img", undefined, className);
+  Object.assign(artwork, { src: image.src, alt: image.alt, width: image.width, height: image.height, decoding: "async" });
+  artwork.addEventListener("error", () => artwork.remove(), { once: true });
+  return artwork;
+}
+
+export function createCreativeStudio(element, group, item, brand, { interactive = true, kind = "general", images = [], siteUrl } = {}) {
+  const plan = previewPlan(item);
+  const pictured = images.find(image => (image.role === "offer" || image.label === "Product preview image") && item.evidence.some(source =>
+    source.sourceUrl === image.sourceUrl && source.sourceUrl !== siteUrl ||
+    image.offerName && source.text.toLowerCase().includes(image.offerName.toLowerCase())));
+  const observed = images.find(image => image.role !== "offer" && image.sourceUrl === plan.current?.sourceUrl);
+  return renderStudio(element, group, plan, studioCategory[item.id], brand, { interactive, kind, pictured, observed });
 }
 
 export function createSampleStudio(element, group) {
@@ -69,14 +85,16 @@ export function createSampleStudio(element, group) {
   }, "Example website direction", "Alder Hour", { interactive: true, kind: "product" });
 }
 
-function renderStudio(element, group, plan, category, brand, { interactive, kind }) {
+function renderStudio(element, group, plan, category, brand, { interactive, kind, pictured, observed }) {
   const figure = element("figure", undefined, "studio");
   figure.dataset.kind = kind;
   const stage = group("studio-stage");
   const draft = group("studio-surface studio-draft");
   const current = group("studio-surface studio-current");
-  const formatLabel = element("label", "Treatment format", "mono");
+  const formatLabel = element("label", category === studioCategory.website ? "Website layout" :
+    category === studioCategory.campaign ? "Campaign variation" : "Ad format", "mono");
   const select = element("select");
+  select.setAttribute("aria-label", formatLabel.textContent);
   let frameIndex = 0;
   let view = "both";
   const viewControls = group("studio-views");
@@ -91,12 +109,26 @@ function renderStudio(element, group, plan, category, brand, { interactive, kind
   select.value = plan.initial;
   formatLabel.append(select);
 
-  function compose(surface, copy, label) {
-    const composition = group("studio-composition", element("strong", copy.headline, "studio-headline"));
-    if (copy.copy) composition.append(element("p", copy.copy, "studio-copy"));
-    if (copy.cta) composition.append(element("span", copy.cta, "studio-cta"));
-    surface.replaceChildren(group("studio-mast", element("span", brand, "studio-brand"),
-      element("span", copy.tag || label, "studio-stamp mono")), composition);
+  function compose(surface, copy, label, media) {
+    const mast = group("studio-mast", element("span", brand, "studio-brand"),
+      element("span", copy.tag || label, "studio-stamp mono"));
+    const words = group("studio-composition");
+    if (copy.headline) words.append(element("strong", copy.headline, "studio-headline"));
+    if (copy.copy) words.append(element("p", copy.copy, "studio-copy"));
+    const action = copy.cta && element("span", copy.cta, "studio-cta");
+    const preview = sourceImage(element, media, "studio-photo");
+    const layout = copy.layout ?? "source";
+    surface.dataset.layout = layout;
+    const body = group("studio-body", words);
+    if (preview) {
+      const photo = group("studio-photo-wrap", preview);
+      if (layout === "ad-cover" || layout === "source") body.prepend(photo);
+      else body.append(photo);
+    }
+    if (layout === "offer" && action) {
+      body.append(group("studio-action", element("span", "Next step", "mono"), action));
+    } else if (action) words.append(action);
+    surface.replaceChildren(mast, body);
   }
 
   function update() {
@@ -104,15 +136,18 @@ function renderStudio(element, group, plan, category, brand, { interactive, kind
     stage.dataset.view = interactive ? view : "draft";
     stage.dataset.format = choice.value;
     const detail = choice.frames ? { ...choice, copy: choice.frames[frameIndex] } : choice;
-    compose(draft, detail, plan.proposedLabel);
+    compose(draft, detail, plan.proposedLabel, pictured);
     draft.hidden = interactive && view === "current";
     current.hidden = !interactive || view === "draft";
-    if (interactive) compose(current, plan.alternate?.(choice.value) ?? plan.current, plan.currentLabel);
+    if (interactive) compose(current, plan.alternate?.(choice.value) ?? plan.current, plan.currentLabel,
+      category === studioCategory.website ? observed : pictured);
+    note.textContent = choice.note ?? "";
     storyboard.hidden = !choice.frames || view === "current";
     Array.from(frameTabs.children).forEach((tab, index) => tab.setAttribute("aria-pressed", String(index === frameIndex)));
     for (const control of viewControls.children) control.setAttribute("aria-pressed", String(control.value === view));
   }
 
+  const note = element("p", "", "studio-note");
   const frameSet = plan.options.find(option => option.frames)?.frames;
   if (interactive) {
     viewControls.setAttribute("role", "group");
@@ -134,7 +169,7 @@ function renderStudio(element, group, plan, category, brand, { interactive, kind
   }
   select.addEventListener("change", () => { frameIndex = 0; update(); });
   update();
-  figure.append(group("studio-meta", element("span", category, "mono"), element("span", "Layout mockups", "mono")));
+  figure.append(group("studio-meta", element("span", "Preview", "mono")));
   if (interactive) {
     const controls = group("studio-controls", viewControls);
     if (plan.options.length > 1) controls.append(formatLabel);
@@ -142,7 +177,15 @@ function renderStudio(element, group, plan, category, brand, { interactive, kind
   }
   stage.append(current, draft);
   figure.append(stage);
+  if (interactive && plan.options.some(option => option.note)) figure.append(note);
   if (interactive && frameSet) figure.append(storyboard);
-  figure.append(element("figcaption", interactive ? plan.caption : "Layout mockup from the approved draft."));
+  const caption = element("figcaption", interactive ? plan.caption : "Approved draft preview.");
+  const media = [observed, pictured].filter((image, index, list) => image && list.indexOf(image) === index);
+  for (const image of media) {
+    const link = element("a", image.label + " ↗");
+    Object.assign(link, { href: image.sourceUrl, target: "_blank", rel: "noopener noreferrer" });
+    caption.append(link);
+  }
+  figure.append(caption);
   return figure;
 }

@@ -1,8 +1,8 @@
 export const morningStages = [
   ["reading", "Reading your website"],
-  ["positioning", "Extracting product and positioning evidence"],
-  ["preparing", "Preparing marketing directions"],
-  ["organizing", "Validating deliverables"],
+  ["positioning", "Finding products and useful details"],
+  ["preparing", "Preparing your three drafts"],
+  ["organizing", "Checking the drafts"],
 ];
 
 function morningError(item) {

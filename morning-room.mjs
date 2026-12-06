@@ -2,7 +2,7 @@ import { adLayouts, adMockupPng, downloadFile } from "./morning-assets.mjs";
 import { approvedProposals, morningMarkdown, moveMorning, startMorning, voteMorning, workFields, proposalMarkdown, tomorrowMove } from "./morning-review.mjs";
 
 import { buildEditorialLanding, enhanceEditorial } from "./editorial-landing.mjs";
-import { createCreativeStudio, createSampleStudio, studioCategory } from "./creative-studio.mjs";
+import { createCreativeStudio, createSampleStudio, sourceImage, studioCategory } from "./creative-studio.mjs";
 import { morningStages, morningRequest, hasMorningProposals } from "./morning-progress.mjs";
 
 export function createMorningRoom({ element, group, button, heading, mount, sample, track, destination }) {
@@ -10,18 +10,15 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
   let pasted = "";
   let businessName = "";
   let benefit = "";
-  let providerState = "unknown";
   const websiteErrors = new Set(["website_access", "website_timeout", "website_unavailable", "website_response", "restricted_host", "insufficient_content"]);
   const siteProblem = code => websiteErrors.has(code) || code?.startsWith("robots_");
-  const checkProvider = fetch("/api/morning", { signal: AbortSignal.timeout(3500) })
-    .then(async response => response.ok ? (await response.json()).status : null)
-    .catch(() => null);
   let run;
   let pending;
   let completed = false;
   let feedback = null;
 
-  const studioKind = brief => brief.sourceUrl === "https://jammie.ai/" ? "jammie" : brief.businessKind;
+  const studioOptions = brief => ({ kind: brief.sourceUrl === "https://jammie.ai/" ? "jammie" : brief.businessKind,
+    siteUrl: brief.sourceUrl, images: brief.images });
   const record = (event, details = {}) => track(event, { mode: "personalized", ...details });
 
   function landing(focus = false, problem = null, useCopy = false) {
@@ -31,7 +28,7 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
     const form = element("form", undefined, "morning-form");
     const input = element(useCopy ? "textarea" : "input");
     Object.assign(input, useCopy ? { id: "business-website", required: true, minLength: 50, maxLength: 2500,
-      rows: 5, value: pasted, placeholder: "Describe what your business offers…" } : { id: "business-website", type: "text", inputMode: "url", autocomplete: "url",
+      rows: 5, value: pasted, placeholder: "Paste what you sell, who it’s for, and a detail customers should know." } : { id: "business-website", type: "text", inputMode: "url", autocomplete: "url",
       placeholder: "https://yourbrand.com", required: true, maxLength: 1200, value: website, spellcheck: false });
     input.setAttribute("aria-describedby", "website-boundary");
     const label = element("label", useCopy ? "Public product or service description" : "Your business website");
@@ -39,12 +36,12 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
     const submit = element("button", undefined, "button primary");
     const arrow = element("span", "↗", "entry-arrow");
     arrow.setAttribute("aria-hidden", "true");
-    submit.append(element("span", "Prepare my first morning", "entry-cta-label"), arrow);
+    submit.append(element("span", useCopy ? "Use this description" : "Prepare my drafts", "entry-cta-label"), arrow);
     submit.type = "submit";
     submit.dataset.action = "prepare-morning";
     const reassurance = element("p", useCopy
       ? "Use public information you have permission to share. The brief will rely on what you supply. Public copy may be sent to the AI provider."
-      : "Uses public website copy. No signup or publishing.", "mono entry-note");
+      : "Uses publicly available pages. Nothing gets published.", "entry-note");
     reassurance.id = "website-boundary";
     const name = element("input");
     const mainBenefit = element("input");
@@ -71,32 +68,36 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
     }
     status.id = "morning-status";
     const blockedSite = !useCopy && siteProblem(problem?.code);
-    const offlineNote = "AI generation is unavailable right now. Jammie can still prepare rule-based drafts from your public information.";
-    if (blockedSite) showProblem(problem.message + " You can also paste your public product information below.");
+    const prevented = problem?.code === "website_access" || problem?.code === "robots_restricted";
+    if (blockedSite) showProblem(prevented
+      ? "This site limits automated reading. Paste its public description to keep going."
+      : "We couldn’t read enough of this page. Use a public product link or paste a description.");
     else if (problem) showProblem(problem.message);
-    else if (providerState === "unavailable") showProblem(offlineNote);
-    void checkProvider.then(state => {
-      if (state === "unavailable" && !problem) {
-        providerState = state;
-        showProblem(offlineNote);
-      }
-    });
-    if (blockedSite) {
-      form.append(button("Try a public product-page URL", "use-product-page", () => {
+
+    if (blockedSite && !prevented) {
+      form.append(button("Try a product-page URL", "use-product-page", () => {
         input.placeholder = "https://yourbrand.com/products/your-product";
         label.textContent = "Public product-page URL";
         input.focus();
         input.select();
       }, "text-button"));
     }
-    form.append(button(useCopy ? "Use a public website URL" : "Paste public product information", "switch-source", () => {
+    const switchSource = button(useCopy ? "Back to website link" : "Paste a public description", "switch-source", () => {
       if (useCopy) {
         pasted = input.value;
         businessName = name.value;
         benefit = mainBenefit.value;
-      } else website = input.value;
+      } else {
+        website = input.value;
+        if (prevented && !businessName) {
+          try { businessName = new URL(website.includes("://") ? website : "https://" + website).hostname.replace(/^www\./i, ""); }
+          catch { /* Let the founder supply a brand name if the address is invalid. */ }
+        }
+      }
       landing(false, null, !useCopy);
-    }, "text-button"));
+    }, prevented ? "primary" : "text-button");
+    form.append(switchSource);
+    if (prevented) submit.classList.replace("primary", "secondary");
     form.addEventListener("submit", event => {
       event.preventDefault();
       if (useCopy) {
@@ -114,7 +115,8 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
     enhanceEditorial(view);
     if (blockedSite) {
       status.tabIndex = -1;
-      status.focus();
+      if (prevented) switchSource.focus();
+      else status.focus();
     } else if (problem || useCopy) input.focus();
   }
 
@@ -134,8 +136,6 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
       steps.append(row);
       return row;
     });
-    const scan = group("analysis-scan", element("span"), element("span"));
-    scan.setAttribute("aria-hidden", "true");
     let activeStage = -1;
     function updateStage(name) {
       if (name === "fallback") {
@@ -145,7 +145,6 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
       const index = stages.findIndex(([stage]) => name === stage);
       if (index <= activeStage) return;
       activeStage = index;
-      scan.style.setProperty("--stage-angle", (morningStages.findIndex(([stage]) => name === stage) * 80 + 36) + "deg");
       status.textContent = stages[index][1];
       rows.forEach((row, position) => {
         row.dataset.state = position < index ? "complete" : position === index ? "active" : "pending";
@@ -171,8 +170,8 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
       discovery();
       pending = null;
     }
-    page.append(element("p", "Your First Morning / In progress", "kicker"), heading("Preparing tomorrow."), group("analysis-panel", scan, group("analysis-notes", status, steps)),
-      waitingActions);
+    page.append(element("p", "First Morning", "kicker"), heading("Getting your drafts ready."),
+      group("analysis-panel", group("analysis-notes", status, steps)), waitingActions);
     mount(page);
     record("website_analysis_started");
     try {
@@ -207,90 +206,105 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
 
   function discovery() {
     const { brief } = run;
-    const fromCopy = brief.sourceMode === "pasted";
     const evidence = brief.discovery ?? [];
     const page = element("section", undefined, "inner discovery");
-    const review = button("Review the work ↗", "open-studio", proposal, "primary");
+    const review = button("Start the review ↗", "open-studio", proposal, "primary");
     const sourceCount = brief.sources?.length ?? 1;
-    const sourceSummary = fromCopy ? "Founder-supplied public copy"
+    const sourceSummary = brief.sourceMode === "pasted" ? "From your description"
       : `${sourceCount} public ${sourceCount === 1 ? "page" : "pages"} read`;
-    const cover = group("discovery-cover",
+    page.append(group("discovery-cover",
       group("discovery-intro", element("p", "Your First Morning", "kicker"), heading(brief.brand),
-        element("p", `${sourceSummary} · ${generationLabel(brief)}`, "discovery-status")),
-      review);
-    page.append(cover);
-    if (brief.hero) page.append(heroPreview(brief.hero));
-    else if (!fromCopy && brief.sourceUrl) {
-      page.append(group("discovery-no-hero", element("p", "A readable hero heading was unavailable. The brief uses the public copy below."), sourceLink(brief)));
-    }
-    const board = group("discovery-board");
+        element("p", `${sourceSummary} · ${generationLabel(brief)}`, "discovery-status")), review));
+
+    const left = element("section", undefined, "discovery-facts");
+    const facts = element("dl", undefined, "discovery-board");
+    const featured = (brief.images ?? []).find(asset => asset.role === "offer");
+    const named = evidence.find(item => item.label === "Public product name" && item.sourceUrl === featured?.sourceUrl) ??
+      evidence.find(item => item.label === "Public product name") ??
+      (featured?.offerName ? evidence.find(item => item.text.toLowerCase() === featured.offerName.toLowerCase()) : null);
     const find = pattern => evidence.find(item => pattern.test(item.label));
     const tiles = [
-      ["Product or service", find(/^Public product name$/)],
-      ["What the brand offers", find(/^(Public product description|Public business description|Page description|Founder-supplied public copy)$/)],
-      ["Offer detail", find(/^(Visible feature|Founder-supplied main benefit)$/)],
-      ["Observed category", find(/^Public (product|business) category$/)],
+      ["What they offer", find(/^(Public business description|Page description|Founder-supplied public copy)$/)],
+      ["Product we found", named],
+      ["A detail to work with", evidence.find(item => item.sourceUrl === named?.sourceUrl && /^(Public product description|Public product detail|Visible feature)$/.test(item.label))
+        ?? find(/^(Public product detail|Visible feature|Founder-supplied main benefit)$/)],
       ["Listed price", find(/^Public price$/)],
-      ["Existing next step", brief.hero?.cta ? { text: brief.hero.cta, sourceUrl: brief.hero.sourceUrl } : null],
     ];
     for (const [label, item] of tiles) {
       if (!item) continue;
-      board.append(group("discovery-tile", element("h3", label), element("blockquote", item.text), sourceLink(item)));
+      const detail = element("dd");
+      detail.append(element("p", item.text), sourceLink(item));
+      facts.append(group("discovery-tile", element("dt", label), detail));
     }
-    if (board.childElementCount) page.append(element("h2", "What we found", "discovery-section-title"), board);
+    if (facts.childElementCount) left.append(element("h2", "What we found", "discovery-section-title"), facts);
+    if (featured) left.append(referenceFigure(featured));
+    const opening = brief.hero || brief.images?.some(asset => asset.sourceUrl === brief.sourceUrl)
+      ? heroPreview(brief) : null;
+    if (left.childElementCount || opening) {
+      const overview = group("discovery-overview", left);
+      if (opening) overview.append(opening);
+      page.append(overview);
+    }
 
     const opportunities = element("section", undefined, "discovery-opportunities");
-    opportunities.append(element("h2", "Three opportunities to test", "discovery-section-title"));
+    opportunities.append(element("h2", "What you could try", "discovery-section-title"));
     const directions = group("discovery-directions");
     for (const [index, item] of brief.proposals.entries()) {
-      const observed = item.evidence[0];
-      const open = button("Review draft ↗", `open-${item.id}`, () => {
+      const open = button("Open draft ↗", `open-${item.id}`, () => {
         run = moveMorning(run, index);
         proposal();
       }, "text-button");
       const card = element("article", undefined, "discovery-direction");
-      card.append(element("p", studioCategory[item.id], "kicker"), element("h3", item.title), element("p", item.action),
-        group("discovery-citation", element("blockquote", observed.text), sourceLink(observed)),
-        group("opportunity-metric", element("strong", "Measure"), element("p", item.metric)), open);
+      card.append(group("discovery-direction-title", element("p", studioCategory[item.id], "kicker"), element("h3", item.title)),
+        element("p", item.action), open);
       directions.append(card);
     }
     opportunities.append(directions);
     const supporting = element("details", undefined, "reference discovery-sources");
-    supporting.append(element("summary", "Read collected evidence"));
-    for (const item of evidence) supporting.append(group("morning-source", element("span", item.label, "mono"),
-      element("blockquote", item.text), sourceLink(item)));
-    page.append(opportunities, supporting,
-      element("p", fromCopy ? "These observations come from the public information you provided."
-        : "The sources show what the business says publicly. The brief does not have access to its customer or campaign data.", "muted discovery-limits"));
+    supporting.append(element("summary", "View the sources and excerpts"), evidenceList(evidence));
+    page.append(opportunities, supporting);
     mount(page);
   }
 
-  function heroPreview(hero) {
+  function referenceFigure(asset) {
+    const image = sourceImage(element, asset);
+    const figure = element("figure", undefined, "evidence-image");
+    if (image) figure.append(image);
+    const caption = element("figcaption");
+    caption.append(element("span", asset.alt || asset.label), sourceLink(asset));
+    figure.append(caption);
+    return figure;
+  }
+
+  function heroPreview(brief) {
+    const hero = brief.hero;
     const section = element("section", undefined, "discovery-hero");
     const figure = element("figure", undefined, "source-hero");
-    const reconstruction = group("source-reconstruction", element("p", new URL(hero.sourceUrl).hostname, "mono"),
-      element("blockquote", hero.headline));
-    if (hero.copy) reconstruction.append(element("p", hero.copy));
-    if (hero.cta) reconstruction.append(element("span", hero.cta, "source-hero-action"));
-    const description = element("p", "Reconstructed from published wording.", "muted");
-    figure.append(reconstruction);
-    if (hero.sourceUrl === "https://jammie.ai/" && hero.headline === "what if doomscrolling made your brand money?") {
+    const reconstruction = group("source-reconstruction");
+    if (hero?.headline || hero?.copy) reconstruction.append(element("blockquote", hero.headline || hero.copy));
+    if (hero?.headline && hero.copy) reconstruction.append(element("p", hero.copy));
+    if (hero?.cta) reconstruction.append(element("span", hero.cta, "source-hero-action"));
+    const asset = brief.images?.find(asset => asset.role !== "offer" && asset.sourceUrl === brief.sourceUrl);
+    if (asset?.label === "Site preview image") figure.classList.add("source-social-preview");
+    const description = element("p", hero ? "Wording from the website" : "Published preview image", "muted");
+    if (hero?.sourceUrl === "https://jammie.ai/" && hero.headline === "what if doomscrolling made your brand money?") {
       const image = element("img");
       Object.assign(image, { src: "./jammie-original-hero.jpg", width: 1440, height: 780, decoding: "async",
         alt: `Jammie homepage. ${hero.headline} ${hero.copy ?? ""}` });
+      image.addEventListener("error", () => { image.remove(); reconstruction.hidden = false; }, { once: true });
       reconstruction.hidden = true;
       description.textContent = "Jammie homepage capture · 6 December 2026";
-      image.addEventListener("error", () => {
-        image.remove();
-        reconstruction.hidden = false;
-        description.textContent = "Reconstructed from published wording.";
-      }, { once: true });
       figure.append(image);
+    } else if (asset) {
+      const image = sourceImage(element, asset);
+      if (image) figure.append(image);
+      if (hero) description.textContent = asset.label + " and published wording";
     }
+    if (reconstruction.childElementCount) figure.append(reconstruction);
     const caption = element("figcaption");
-    caption.append(description, sourceLink(hero));
+    caption.append(description, sourceLink(hero ?? brief));
     figure.append(caption);
-    section.append(element("h2", "Website hero", "discovery-section-title"), figure);
+    section.append(element("h2", "Website opening", "discovery-section-title"), figure);
     return section;
   }
 
@@ -306,7 +320,7 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
 
   function work(item) {
     const rows = element("dl", undefined, "morning-work");
-    for (const [label, value] of workFields(item)) {
+    for (const [label, value] of workFields(item).filter(([label]) => !/^Social captions?$/.test(label))) {
       const detail = element("dd");
       if (Array.isArray(value)) {
         const list = element("ol");
@@ -324,24 +338,48 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
     return rows;
   }
 
-  function sources(item) {
-    const details = element("details", undefined, "reference morning-evidence");
-    details.append(element("summary", "Supporting evidence"));
-    for (const evidence of item.evidence) {
-      details.append(group("morning-source", element("span", evidence.label, "mono"),
-        element("blockquote", evidence.text), sourceLink(evidence)));
+  function evidenceList(evidence) {
+    const list = group("evidence-list");
+    for (const item of evidence) list.append(
+      group("morning-source", element("span", item.label, "mono"), element("blockquote", item.text), sourceLink(item)));
+    return list;
+  }
 
-    }
-    return details;
+  function decisionPanels(item) {
+    const controls = group("review-segments");
+    controls.setAttribute("role", "group");
+    controls.setAttribute("aria-label", "Draft details");
+    const panels = [
+      ["Overview", group("decision-pane",
+        element("h2", "What changes?"), element("p", item.action),
+        element("h2", "Why try it?"), element("p", item.reasoning),
+        element("h2", "What should you measure?"), element("p", item.metric))],
+      ["Draft", group("decision-pane", work(item))],
+      ["Sources", group("decision-pane", evidenceList(item.evidence), element("p", item.limitations, "morning-limit"))],
+    ];
+    panels.forEach(([label, content], index) => {
+      const control = button(label, `review-panel-${index}`, () => {
+        panels.forEach(([, panel], selected) => {
+          panel.hidden = index !== selected;
+          controls.children[selected].setAttribute("aria-pressed", String(index === selected));
+        });
+      });
+      content.id = `draft-detail-${index}`;
+      control.setAttribute("aria-controls", content.id);
+      control.setAttribute("aria-pressed", String(index === 0));
+      content.hidden = index !== 0;
+      controls.append(control);
+    });
+    return group("review-detail", controls, ...panels.map(([, content]) => content));
   }
 
   function proposal() {
     const item = run.brief.proposals[run.position];
     const index = run.position;
     const page = element("section", undefined, "review morning-review");
-    const badge = element("span", `Proposal ${index + 1} of 3 · ${run.votes.filter(Boolean).length} reviewed`, "mono");
+    const badge = element("span", `Draft ${index + 1} of ${run.votes.length} · ${run.votes.filter(Boolean).length} reviewed`, "review-count");
     const choices = group("decision-actions");
-    for (const [vote, label, style] of [["yes", "Approve direction", "primary"], ["no", "Decline direction", "secondary"]]) {
+    for (const [vote, label, style] of [["yes", "Keep it", "primary"], ["no", "Pass", "secondary"]]) {
       const control = button(label, `morning-${vote}`, event => {
         if (event.detail > 1 || run.position !== index) return;
         const changed = run.votes[index] !== vote;
@@ -359,25 +397,17 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
       choices.append(control);
     }
     const navigation = group("entry-actions");
-    if (index === 0) navigation.append(button("Back to discovery", "morning-discovery", discovery, "text-button"));
-    if (index > 0) navigation.append(button("Previous proposal", "morning-previous", () => { run = moveMorning(run, index - 1); proposal(); }, "text-button"));
+    navigation.append(button("Back to findings", "morning-discovery", discovery, "text-button"));
+    if (index > 0) navigation.append(button("Previous draft", "morning-previous", () => { run = moveMorning(run, index - 1); proposal(); }, "text-button"));
     if (!run.votes.includes(null)) navigation.append(button("Back to my brief", "morning-back", result, "text-button"));
-    const deliverable = element("details", undefined, "prepared-work");
-    deliverable.append(element("summary", "Read the complete prepared draft"), work(item));
+    const intro = group("review-intro", element("p", studioCategory[item.id], "kicker"), heading(item.title, "proposal-title"));
+    if (run.votes[index]) intro.append(element("span", run.votes[index] === "yes" ? "Kept" : "Passed", "decision-badge " + run.votes[index]));
     const details = group("morning-context",
-      element("p", studioCategory[item.id], "kicker"), heading(item.title, "proposal-title"),
-      element("h2", "Proposed action"), element("p", item.action),
-      element("h2", "Why this direction"), element("p", item.reasoning),
-      element("h2", "How to measure it"), element("p", item.metric),
-      deliverable, sources(item), element("p", item.limitations, "muted morning-limit"),
-      group("morning-approve", choices,
-        element("p", "Approval adds this recommendation to your brief. Nothing is published.", "mono review-disclaimer"), navigation));
-    if (run.votes[index]) {
-      details.prepend(element("span", run.votes[index] === "yes" ? "Approved" : "Declined", "decision-badge " + run.votes[index]));
-    }
-    const card = group("morning-proposal", createCreativeStudio(element, group, item, run.brief.brand, { kind: studioKind(run.brief) }), details);
-    page.append(group("review-top", group("brief-brand", element("span", run.brief.brand),
-      element("span", generationLabel(run.brief) + (run.brief.sourceMode === "pasted" ? " · Founder-supplied information" : " · Retrieved public website"))), badge), card);
+      group("morning-approve", element("h2", "Would you use this?"), choices,
+        element("p", "Yes saves it to your brief.", "review-disclaimer")), decisionPanels(item));
+    const studio = createCreativeStudio(element, group, item, run.brief.brand, studioOptions(run.brief));
+    page.append(group("review-top", group("brief-brand", element("span", run.brief.brand), element("span", generationLabel(run.brief))), badge),
+      intro, group("morning-proposal", studio, details), navigation);
     mount(page);
   }
 
@@ -386,10 +416,10 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
     const move = tomorrowMove(run);
     const page = element("section", undefined, "result-page morning-result");
     const summary = group("result-title",
-      element("p", "Ready to Use portfolio · " + generationLabel(run.brief), "kicker"), heading("The work is ready."),
+      element("p", run.brief.brand, "kicker"), heading("Your approved drafts"),
       element("p", approved.length
-        ? `${approved.length} approved · ${3 - approved.length} declined. Your drafts are ready to take away.`
-        : "You declined all three proposals. Your brief is empty.", "intro"));
+        ? `${approved.length} of ${run.votes.length} drafts kept.`
+        : "You passed on all three drafts. You can revisit any decision below.", "intro"));
     const cards = element("div", undefined, "morning-result-grid");
     const status = element("p", "", "mono entry-note");
     status.setAttribute("role", "status");
@@ -426,8 +456,9 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
     }
     for (const item of approved) {
       const card = element("article", undefined, "results-card morning-approved");
-      const evidence = sources(item);
-      evidence.open = true;
+      const details = element("details", undefined, "portfolio-expanded");
+      details.append(element("summary", "View draft and sources"), work(item), evidenceList(item.evidence),
+        element("p", item.limitations, "muted morning-limit"));
       const tools = group("portfolio-tools");
       const deliverable = generationLabel(run.brief) + "\n\n" + proposalMarkdown(item);
       tools.append(button("Copy deliverable", `copy-${item.id}`, () => copyText(deliverable, item.category, tools)),
@@ -458,19 +489,23 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
         tools.append(group("portfolio-png", label, format, png));
       }
       card.append(group("portfolio-intro", element("p", studioCategory[item.id], "kicker"),
-        element("h2", item.title), createCreativeStudio(element, group, item, run.brief.brand, { interactive: false, kind: studioKind(run.brief) })),
+        element("h2", item.title), createCreativeStudio(element, group, item, run.brief.brand, { interactive: false, ...studioOptions(run.brief), images: [] })),
       group("portfolio-detail", element("p", item.action),
-        group("opportunity-metric", element("strong", "Measure"), element("p", item.metric)), work(item), evidence,
-        element("p", item.limitations, "muted morning-limit"), tools));
+        group("opportunity-metric", element("strong", "What to measure"), element("p", item.metric)), details, tools));
       cards.append(card);
     }
     if (approved.length) {
       const content = morningMarkdown(run);
       actions.append(button("Copy approved brief", "copy-morning", () => copyText(content, "Approved brief", actions), "primary"),
       button("Download Markdown", "download-morning", () => saveText(content, "jammie-first-morning.md")),
-      button("Print brief", "print-morning", () => window.print()));
+      button("Print brief", "print-morning", () => {
+        const sections = Array.from(page.querySelectorAll(".portfolio-expanded:not([open])"));
+        sections.forEach(section => { section.open = true; });
+        window.addEventListener("afterprint", () => sections.forEach(section => { section.open = false; }), { once: true });
+        window.print();
+      }));
     }
-    const revise = group("morning-revise", element("h2", "Revisit your calls"));
+    const revise = group("morning-revise", element("h2", "Change a decision"));
     const links = group("entry-actions");
     run.brief.proposals.forEach((item, index) => links.append(
       button(`${run.votes[index] === "yes" ? "Approved" : "Declined"} · ${item.category}`, `revise-${item.id}`, () => {
@@ -510,8 +545,8 @@ export function createMorningRoom({ element, group, button, heading, mount, samp
     page.append(summary, actions, status);
     if (move) page.append(firstMove);
     page.append(cards, revise);
-    if (approved.length) page.append(question);
     page.append(jammie);
+    if (approved.length) page.append(question);
     mount(page);
     enhanceEditorial(page);
   }

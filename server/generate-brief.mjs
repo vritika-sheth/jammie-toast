@@ -42,6 +42,7 @@ const system = [
   "For each action state exactly what to make or change, where it will go, and what existing offer or detail to use. The metric must specify an observable event and its denominator or comparison baseline. Do not give target lifts or predicted results.",
   "Prepare finished draft copy rather than a list of tasks: a complete draft ad with a distinct headline and 3 concrete storyboard frames, ready-to-paste website copy, and 3 distinct campaign variations with complete short drafts.",
   "Use the business-type hint when it matches the evidence. For restaurants, software, and services, suggest menu, demo, booking, or other relevant next steps only if supported. Avoid assuming a storefront.",
+  "For website copy, change the promise or decision point in a meaningful way. Write fresh copy rather than repeating the observed hero. If a recommendation uses social copy and email copy, keep the audience and call to action specific to each format.",
   "Keep ad headlines, hooks, and CTA copy to one short sentence each. Keep all other recommendations concise and state relevant assumptions or limitations. Do not claim site content is missing based on limited capture.",
 ].join("\n");
 
@@ -111,12 +112,13 @@ export function validateBrief(output, evidence, { checkCommercial = false } = {}
     brand: evidence.brand,
     businessKind: businessKind(evidence),
     hero: evidence.hero ?? null,
-    sources: [...new Set(evidence.observations.map(item => item.sourceUrl ?? evidence.sourceUrl).filter(Boolean))],
+    sources: evidence.sources ?? [...new Set(evidence.observations.map(item => item.sourceUrl ?? evidence.sourceUrl).filter(Boolean))],
+    images: evidence.images ?? [],
     sourceMode: evidence.sourceMode ?? "website",
     discovery: evidence.observations.filter(item =>
-      ["Public product name", "Public product category", "Public product description", "Page description",
+      ["Public product name", "Public product category", "Public product description", "Public product detail", "Page description",
         "Public business description", "Public business category", "Public price", "Visible feature", "Visible heading", "Visible copy", "Visible call to action", "Founder-supplied public copy", "Founder-supplied main benefit"].includes(item.label))
-      .slice(0, 23).map(item => citation(item, evidence)),
+      .slice(0, 34).map(item => citation(item, evidence)),
 
     sourceUrl: evidence.sourceUrl,
     proposals: Object.entries(categories).map(([id, { label }]) => {

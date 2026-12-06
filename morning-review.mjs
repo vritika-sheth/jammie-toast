@@ -70,7 +70,7 @@ export function morningMarkdown(review) {
     review.brief.generationMode === "rule_based" ? "Generation: Rule-based drafts." : "Generation: AI-generated drafts.", "",
   ];
   if (review.brief.hero) {
-    lines.push("## Observed website hero", "", markdownText(review.brief.hero.headline),
+    lines.push("## Observed website hero", "", ...(review.brief.hero.headline ? [markdownText(review.brief.hero.headline)] : []),
       "", ...(review.brief.hero.copy ? [markdownText(review.brief.hero.copy), ""] : []),
       ...(review.brief.hero.cta ? ["Observed CTA — " + markdownText(review.brief.hero.cta), ""] : []),
       review.brief.hero.sourceUrl, "");
