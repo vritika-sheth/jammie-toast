@@ -1,13 +1,14 @@
 import { businessKind } from "./evidence.mjs";
+import { brandDirections, groundedAngle } from "./brand-directions.mjs";
 import { jammieExample } from "./jammie-example.mjs";
 import { validateBrief } from "./generate-brief.mjs";
 
 const settings = {
-  restaurant: { noun: "menu", cta: "Explore the menu", placement: "Beside the homepage menu link", visual: "Film an actual menu item being prepared and served", next: "menu opens" },
-  software: { noun: "workflow", cta: "Explore how it works", placement: "Above the first feature section", visual: "Record the relevant step in the real product", next: "feature or demo link clicks" },
-  product: { noun: "product", cta: "Explore the product", placement: "Beside the primary product link", visual: "Photograph the actual product from the angle that shows the cited detail", next: "product page clicks" },
-  service: { noun: "service", cta: "Explore the service", placement: "Above the service details or contact link", visual: "Show one real step in how the service is delivered", next: "service details clicks" },
-  general: { noun: "offer", cta: "Learn more", placement: "Under the primary headline", visual: "Show the actual offer or the relevant part of the published page", next: "primary link clicks" },
+  restaurant: { cta: "Explore the menu", placement: "Beside the homepage menu link", next: "menu opens" },
+  software: { cta: "Explore how it works", placement: "Above the first feature section", next: "feature or demo link clicks" },
+  product: { cta: "Explore the product", placement: "Beside the primary product link", next: "product page visits" },
+  service: { cta: "Explore the service", placement: "Beside the service details or contact link", next: "service details clicks" },
+  general: { cta: "Learn more", placement: "Under the primary headline", next: "primary link clicks" },
 };
 
 export function ruleBasedBrief(evidence) {
@@ -39,64 +40,85 @@ export function ruleBasedBrief(evidence) {
     (product?.sourceUrl ? useful.find(item => item.sourceUrl === product.sourceUrl && /^(Visible feature|Public product detail)$/.test(item.label)) : null) ??
     productCopy ?? heroCopy ?? (namedOffer ? detailFromRelated : null) ?? concreteHome ?? detailFromRelated;
   const siteHeading = useful.find(item => item.text === evidence.hero?.headline);
-  const { noun, cta: defaultCTA, placement, visual, next } = settings[businessKind(evidence)];
+  const kind = businessKind(evidence);
+  const { cta: defaultCTA, placement, next } = settings[kind];
+  const direction = { ...brandDirections[kind], ...groundedAngle(useful) };
+  const { visual } = direction;
   const productAction = product && useful.find(item => item.label === "Visible call to action" &&
     item.sourceUrl === product.sourceUrl && (product.sourceUrl !== evidence.sourceUrl ||
       item.text.toLowerCase().includes(product.text.toLowerCase())));
   const heroAction = !product && useful.find(item => item.text === evidence.hero?.cta);
   const cta = (productAction || heroAction)?.text ?? defaultCTA;
   const subject = (product?.text ?? namedOffer ?? evidence.brand).slice(0, 105);
-  const proof = benefit ?? description;
+  const proof = direction.proof ?? benefit ?? description;
   const detail = proof.text;
-  const cite = (...items) => [...new Set(items.filter(Boolean).map(item => item.id))];
+  const webProof = direction.secondary ?? proof;
+  const webCTA = direction.webCTA ?? cta;
+  const [firstChannel, secondChannel, thirdChannel] = direction.channels;
+  const useTitle = (name, text) => name.length <= 45 ? `${text} · ${name}` : text;
+  const cite = (...entries) => {
+    const citations = new Map();
+    for (const [item, note] of entries) if (item && !citations.has(item.id) && citations.size < 3) citations.set(item.id, note);
+    return { evidenceIds: [...citations.keys()], evidenceNotes: [...citations.values()] };
+  };
   const limitations = evidence.sourceMode === "pasted"
     ? "Uses founder-supplied copy. Confirm the wording and destination before publishing."
     : "Uses a limited public reading. Confirm the details, image rights and destination before publishing.";
 
   const output = {
     advertising: {
-      title: "Show " + subject + " in use", evidenceIds: cite(proof, product),
-      action: `Make a short social ad for ${subject}. ${visual}, and send viewers to the public source page for that detail.`,
-      reasoning: "A demonstration lets viewers see what the cited detail means before deciding whether to click.",
-      metric: "Source-page link clicks per ad impression, compared with a brand-introduction ad in the same placement.",
+      title: useTitle(subject, direction.ad),
+      ...cite([proof, "This detail goes in the middle shot, before the link appears."],
+        [product, "Use the name shown here on the end card and as the link destination."]),
+      action: `Cut a 9-second ad for ${subject}. ${visual} End on the public page that shows the detail.`,
+      reasoning: `A buyer might ask, “${direction.question}” Put the answer in the first two shots and use the source page for the next step.`,
+      metric: "Compare source-page visits per 1,000 ad impressions with the existing brand introduction, using the same audience and placement.",
       limitations,
       deliverable: {
-        angle: "Show the offer in use through one cited detail.",
-        hook: `What does ${subject} look like in use?`,
-        headline: `A closer look at ${subject}`,
-        copy: `See how ${subject} works in practice. Here’s the detail to look for: ${detail}`,
-        cta, visual: `${visual}. Keep that detail in frame long enough for a viewer to identify it.`,
+        angle: direction.question,
+        hook: direction.opening,
+        headline: `${subject}, up close.`,
+        copy: direction.copy(subject),
+        cta, visual,
         storyboard: [
-          `Open on ${subject} in context with the hook on screen.`,
-          `Demonstrate this detail: ${detail}`,
-          `Close on ${evidence.brand} and the action “${cta}”.`,
+          `0–3 seconds · ${visual}`,
+          `3–6 seconds · Pause on the detail and add a short caption using the published wording: ${detail}`,
+          `6–9 seconds · Show ${subject} with “${cta}” and the corresponding public page.`,
         ],
       },
     },
     website: {
-      title: `Bring the ${noun} detail forward`, evidenceIds: cite(proof, siteHeading, product),
-      action: `Place the cited detail next to the ${noun} link on the reviewed page. Keep the existing link destination for the test.`,
-      reasoning: "Putting the detail at the decision point gives a visitor a concrete reason to take the next step.",
-      metric: `Compare ${next} per page session between the existing and revised section.`,
+      title: useTitle(subject, direction.website),
+      ...cite([webProof, direction.webCTA ? "This is the service behind the proposed appointment link." : "This is the detail readers should see beside the existing link."],
+        [siteHeading, "Use this opening as the baseline when measuring the new line."],
+        [product, "This is the product the revised copy directs shoppers to."]),
+      action: direction.webAction,
+      reasoning: `A visitor might ask, “${direction.webQuestion}” Answer it beside the link they would use next.`,
+      metric: direction.webCTA ? "Compare boutique appointment-page visits per fragrance landing-page session between the current and revised layouts."
+        : `Compare ${next} per page session between the existing and revised section.`,
       limitations,
       deliverable: {
-        headline: `Explore ${subject}`,
-        supportingCopy: detail, cta, placement,
+        headline: direction.website,
+        supportingCopy: direction.supportCopy ?? webProof.text, cta: webCTA,
+        placement: direction.webCTA ? "Place the link next to the fragrance feature, above the fold on mobile." : placement,
       },
     },
     campaign: {
-      title: `Answer a buyer’s first questions about ${subject}`, evidenceIds: cite(description, proof, product),
-      action: `Create a three-post series for ${subject}: introduce the offer, explain the cited detail, then show how to explore it. Link each post to the same public page.`,
-      reasoning: "The cited wording supports a different job for each post: orientation, product understanding and a concrete next step.",
-      metric: "Tag links by post. Compare source-page visits per 1,000 impressions for the three versions.",
+      title: useTitle(subject, direction.campaign),
+      ...cite([proof, "This detail gives the opening placement a single subject."],
+        [direction.secondary, "This is the next step the follow-up can send someone to."],
+        [product ?? description, "This establishes the offer the series follows across placements."]),
+      action: `Build one sequence for ${subject}. Use the first asset to earn attention, the second to help someone decide and the third to point them to a next step already offered on the site.`,
+      reasoning: `A buyer might ask, “${direction.campaignQuestion}” Give that question a practical answer across different points in the customer’s journey.`,
+      metric: "Tag each destination by placement. Read source-page visits per 1,000 social impressions and per 100 delivered emails separately.",
       limitations,
       deliverable: {
-        concept: `What it is, how it works and where to find it: a closer look at ${subject}.`,
-        message: detail,
+        concept: direction.campaign,
+        message: direction.campaignQuestion,
         variations: [
-          { format: "Introduction", hook: `New to ${subject}?`, draft: `Start here. ${description.text} See the details on the public page.`, cta },
-          { format: "Detail carousel", hook: `What to look for in the ${noun}`, draft: `Slide 1: show the detail in context. Slide 2: explain it using this source wording: ${detail} Slide 3: show where to find it.`, cta },
-          { format: "Short demonstration", hook: `See ${subject} up close`, draft: `${visual}. Show where to find more information, then close with the CTA.`, cta },
+          { format: firstChannel, hook: direction.opening, draft: direction.copy(subject), cta },
+          { format: secondChannel, hook: direction.webQuestion, draft: direction.followUp(subject), cta: webCTA },
+          { format: thirdChannel, hook: direction.website, draft: `Keep the ${subject} page handy when you’re ready. Open it to check ${direction.webCTA ? "boutique and appointment details" : "the details for yourself"}.`, cta: webCTA },
         ],
       },
     },

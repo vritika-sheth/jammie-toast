@@ -20,6 +20,12 @@ export function workFields(proposal) {
   return work;
 }
 
+export function copyDrafts({ id, deliverable: draft }) {
+  if (id === "website") return [{ label: "Website copy", text: [draft.headline, draft.supportingCopy, draft.cta].join("\n\n") }];
+  if (id === "advertising") return [{ label: "Ad copy", text: [draft.hook, draft.copy, draft.cta].join("\n\n") }];
+  return draft.variations.map(({ format, hook, draft, cta }) => ({ label: format, text: [hook, draft, cta].join("\n\n") }));
+}
+
 export function startMorning(brief) {
   return { brief, votes: brief.proposals.map(() => null), position: 0 };
 }
@@ -46,15 +52,15 @@ export function tomorrowMove(review) {
   if (!proposal) return null;
   const work = proposal.deliverable;
   if (proposal.id === "website") {
-    return { proposal, action: "Start with the approved website copy", note: work.placement,
+    return { proposal, note: work.placement,
       draft: [work.headline, work.supportingCopy, work.cta].join("\n\n") };
   }
   if (proposal.id === "advertising") {
-    return { proposal, action: "Start with the approved advertisement", note: work.visual,
+    return { proposal, note: work.visual,
       draft: [work.headline, work.hook, work.copy, work.cta].join("\n\n") };
   }
   const first = work.variations[0];
-  return { proposal, action: "Start with the first approved campaign creative", note: first.format,
+  return { proposal, note: first.format,
     draft: [first.hook, first.draft, first.cta].join("\n\n") };
 }
 
@@ -65,18 +71,18 @@ export function morningMarkdown(review) {
   if (review.votes.includes(null) || !approved.length) return "";
   const lines = [
     "# Your First Morning", "", markdownText(review.brief.brand),
-    "", review.brief.sourceUrl ? "Website: " + review.brief.sourceUrl : "Source: Public copy supplied by the founder (not independently verified).",
+    "", review.brief.sourceMode === "example" ? "Source: Fictional Offlayer example brief." : review.brief.sourceUrl ? "Website: " + review.brief.sourceUrl : "Source: Public copy supplied by the founder (not independently verified).",
     "", "Approved marketing drafts.",
-    review.brief.generationMode === "rule_based" ? "Generation: Rule-based drafts." : "Generation: AI-generated drafts.", "",
+    review.brief.generationMode === "example" ? "Generation: Prepared sample drafts." : review.brief.generationMode === "rule_based" ? "Generation: Rule-based drafts." : "Generation: AI-generated drafts.", "",
   ];
   if (review.brief.hero) {
     lines.push("## Observed website hero", "", ...(review.brief.hero.headline ? [markdownText(review.brief.hero.headline)] : []),
       "", ...(review.brief.hero.copy ? [markdownText(review.brief.hero.copy), ""] : []),
       ...(review.brief.hero.cta ? ["Observed CTA — " + markdownText(review.brief.hero.cta), ""] : []),
-      review.brief.hero.sourceUrl, "");
+      review.brief.hero.sourceUrl ?? "", "");
   }
   const move = tomorrowMove(review);
-  if (move) lines.push("## Tomorrow’s First Move", "", markdownText(move.action), "", markdownText(move.note), "", markdownText(move.draft), "");
+  if (move) lines.push("## Tomorrow’s First Move", "", markdownText(move.proposal.title), "", markdownText(move.note), "", markdownText(move.proposal.metric), "", markdownText(move.draft), "");
   for (const proposal of approved) lines.push(proposalMarkdown(proposal), "");
   return lines.join("\n");
 }
@@ -97,7 +103,8 @@ export function proposalMarkdown(proposal) {
       : `${index + 1}. ${markdownText(item.format)} — ${markdownText(item.hook)}\n   ${markdownText(item.draft)}\n   CTA: ${markdownText(item.cta)}`));
     lines.push("");
   }
-  lines.push("**Observed evidence:**", "", ...proposal.evidence.map(item => `- ${markdownText(item.text)} (${item.sourceUrl || "founder-supplied public copy"})`),
+  lines.push("**Observed evidence:**", "", ...proposal.evidence.map(item =>
+    `- ${markdownText(item.text)} (${item.sourceUrl || (item.label.startsWith("Fictional") ? "fictional example brief" : "source brief")})${item.use ? "\n  " + markdownText(item.use) : ""}`),
     "", "**Limitations:** " + markdownText(proposal.limitations), "");
   return lines.join("\n");
 }

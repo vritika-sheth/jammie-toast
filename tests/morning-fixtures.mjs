@@ -18,6 +18,7 @@ export function generated() {
   return {
     advertising: {
       ...base, title: "A day pack that changes with the day",
+      evidenceNotes: ["The removable sleeve is the object the camera follows between the two setups."],
       deliverable: {
         angle: "A single pack moves from work to evening plans.",
         hook: "Laptop out. Evening on.",
@@ -30,6 +31,7 @@ export function generated() {
     },
     website: {
       ...base, title: "Make the removable sleeve easier to see",
+      evidenceNotes: ["The removable sleeve goes beside the product name so a shopper sees both configurations."],
       deliverable: {
         headline: "Work pack by day. Day pack after hours.",
         supportingCopy: "Carry your laptop in the removable sleeve. Slide it out at the end of work for a lighter pack.",
@@ -39,6 +41,7 @@ export function generated() {
     },
     campaign: {
       ...base, title: "The Work-to-Weekend series",
+      evidenceNotes: ["The removable sleeve gives the three formats a visual change to show in different contexts."],
       deliverable: {
         concept: "A three-part visual series on removing the sleeve and repacking for the day ahead.",
         message: "Pack for your plans, with or without the laptop sleeve.",
