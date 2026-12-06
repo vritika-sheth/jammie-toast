@@ -85,6 +85,10 @@ export function createMorningRoom({ element, group, button, heading, mount, comp
         ? "This page has too little detail for a useful brief. Try a product, collection or booking page, or paste the public details."
         : problem.message);
     else if (problem) showProblem(problem.message);
+    if (problem) {
+      form.append(element("p", "Live analysis is unavailable. You can review the curated fictional Offlayer example instead.", "entry-note"),
+        button("Open fictional Offlayer example", "curated-fallback", sample, "secondary"));
+    }
 
     if (blockedSite) {
       form.append(button("Try a product or collection page", "use-product-page", () => {
@@ -133,8 +137,8 @@ export function createMorningRoom({ element, group, button, heading, mount, comp
   }
 
   async function prepare(payload) {
+    if (pending) return;
     run = null;
-    pending?.abort();
     const controller = new AbortController();
     pending = controller;
     const started = performance.now();
@@ -230,6 +234,12 @@ export function createMorningRoom({ element, group, button, heading, mount, comp
       group("discovery-intro", element("p", "Your First Morning", "kicker"), heading(brief.brand),
         element("p", `${sourceSummary} · ${generationLabel(brief)}`, "discovery-status")), review));
 
+    if (brief.generationMode === "rule_based") {
+      page.append(element("p", "AI enhancement was unavailable. These rule-based drafts use the attributed website evidence below.", "entry-note"));
+    }
+    if (brief.analyzedAt) {
+      page.append(element("p", "Analysis captured " + new Date(brief.analyzedAt).toLocaleTimeString() + ". Recently completed analyses may be reused.", "entry-note"));
+    }
     const left = element("section", undefined, "discovery-facts");
     const facts = element("dl", undefined, "discovery-board");
     const featured = (brief.images ?? []).find(asset => asset.role === "offer");

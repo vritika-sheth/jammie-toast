@@ -6,7 +6,7 @@ export const morningStages = [
 ];
 
 function morningError(item) {
-  return Object.assign(new Error(typeof item?.message === "string" ? item.message : ""), { code: item?.code });
+  return Object.assign(new Error(typeof item?.message === "string" ? item.message : ""), { code: item?.code, retryAfter: item?.retryAfter, requestId: item?.requestId });
 }
 
 export async function readMorningResponse(response, onStage, onDraft = () => {}) {
