@@ -11,7 +11,7 @@ export function createMorningRoom({ element, group, button, heading, mount, comp
   let pasted = "";
   let businessName = "";
   let benefit = "";
-  const websiteErrors = new Set(["website_access", "website_timeout", "website_unavailable", "website_response", "restricted_host", "insufficient_content", "website_reader_busy", "website_reader_unavailable"]);
+  const websiteErrors = new Set(["website_access", "website_timeout", "website_unavailable", "website_response", "restricted_host", "insufficient_content", "website_reader_busy", "website_reader_unavailable", "website_reader_auth", "website_reader_credits", "website_reader_denied"]);
   const siteProblem = code => websiteErrors.has(code) || code?.startsWith("robots_");
   let run;
   let pending;

@@ -83,3 +83,16 @@ test("requests rendered HTML with the documented browser headers and keeps crede
   assert.equal(page.url, "https://store.com/");
   assert.ok(!JSON.stringify(page).includes("test-only-key"));
 });
+test("distinguishes browser authentication, credits and access denials", async () => {
+  const { fetchRenderedPublicWebsite } = await import("../server/public-site.mjs");
+  for (const [status, code] of [[401,"website_reader_auth"],[402,"website_reader_credits"],[403,"website_reader_denied"]]) {
+    await assert.rejects(fetchRenderedPublicWebsite("https://store.com/", {
+      resolve: async () => [{family:4,address:"93.184.216.34"}],
+      apiKey:" test-only-key ",
+      request: async (url, address, options) => {
+        assert.equal(options.headers.Authorization,"Bearer test-only-key");
+        return {status};
+      },
+    }), {code});
+  }
+});

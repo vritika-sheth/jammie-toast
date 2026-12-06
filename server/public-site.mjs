@@ -324,6 +324,7 @@ export async function fetchRenderedPublicWebsite(input, {
   apiKey = process.env.JINA_API_KEY,
 } = {}) {
   const source = normalizeWebsite(input);
+  apiKey = typeof apiKey === "string" ? apiKey.trim() : "";
   await withDeadline(resolvePublicHost(source.hostname, resolve), deadline);
   const url = new URL("https://r.jina.ai/" + source.href);
   const address = await withDeadline(resolvePublicHost(url.hostname, resolve), deadline);
@@ -343,8 +344,16 @@ export async function fetchRenderedPublicWebsite(input, {
   if (page.status === 429) {
     throw new MorningError("website_reader_busy", "The browser reader is busy. Please retry shortly.", 503);
   }
-  if ([401, 402, 403].includes(page.status)) {
-    throw new MorningError("website_reader_unavailable", "The browser reader could not access this page. Try a public product or collection page.", 503);
+  if (page.status === 401) {
+    throw new MorningError("website_reader_auth", apiKey
+      ? "The browser reader rejected the configured API key. Check the Jina key in the deployment settings."
+      : "Browser rendering needs a Jina API key. Add JINA_API_KEY to the production deployment.", 503);
+  }
+  if (page.status === 402) {
+    throw new MorningError("website_reader_credits", "The browser reader requires available credits or access to browser-rendered HTML. Check the Jina key's balance and feature access.", 503);
+  }
+  if (page.status === 403) {
+    throw new MorningError("website_reader_denied", "The browser reader denied this request. Check the Jina key's permissions and the website's access rules.", 503);
   }
   if (page.status !== 200 || !page.body || hasOptOut(page.robots, aiOptOut) ||
       !/<(?:html|body|main|h1|p)\b/i.test(page.body)) {
